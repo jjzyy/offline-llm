@@ -3,7 +3,17 @@ import type { ModelCatalogEntry } from '../types';
 // Curated tiers (decision D06). n_ctx sized per tier per D11: smaller models
 // can afford a larger context window on the same RAM budget, so Best Quality
 // gets a smaller default than Fast & Light / Balanced.
-// minRecommendedRamGiB backs the D23 soft RAM warning.
+//
+// minRecommendedRamGiB backs the D23 soft RAM warning. Each value is
+// (model file size + KV cache at this n_ctx + native compute buffers + ~120MB
+// RN/Hermes runtime overhead), divided by ~0.70 — the rough fraction of a
+// device's total RAM iOS actually lets one foreground app use before
+// jetsam-killing it (an engineering rule of thumb, not an Apple-documented
+// constant). Only the Fast & Light compute-buffer figure is a real
+// measurement (258.5 MiB, observed in this app's own llama.cpp load logs);
+// Balanced and Best Quality are extrapolated from it by how compute buffers
+// scale with hidden size and context length, not yet measured directly —
+// worth replacing with real on-device numbers once those tiers get tested.
 export const MODEL_CATALOG: ModelCatalogEntry[] = [
   {
     id: 'fast-llama-3.2-1b',
@@ -17,7 +27,7 @@ export const MODEL_CATALOG: ModelCatalogEntry[] = [
       'https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf?download=true',
     approxSizeBytes: 808 * 1024 * 1024,
     contextSize: 4096,
-    minRecommendedRamGiB: 2,
+    minRecommendedRamGiB: 3,
   },
   {
     id: 'balanced-qwen2.5-3b',
@@ -31,7 +41,7 @@ export const MODEL_CATALOG: ModelCatalogEntry[] = [
       'https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf?download=true',
     approxSizeBytes: Math.round(1.93 * 1024 * 1024 * 1024),
     contextSize: 4096,
-    minRecommendedRamGiB: 3,
+    minRecommendedRamGiB: 5,
   },
   {
     id: 'best-qwen2.5-7b',
@@ -45,7 +55,7 @@ export const MODEL_CATALOG: ModelCatalogEntry[] = [
       'https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf?download=true',
     approxSizeBytes: Math.round(4.68 * 1024 * 1024 * 1024),
     contextSize: 2048,
-    minRecommendedRamGiB: 6,
+    minRecommendedRamGiB: 8,
   },
 ];
 
