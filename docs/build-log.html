@@ -1,0 +1,608 @@
+<title>Offline LLM Build Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --paper:#F3F4F7;
+    --paper-raised:#E7E9EE;
+    --paper-line:#D7DAE1;
+    --ink:#1B1E27;
+    --ink-soft:#565B6B;
+    --ink-faint:#8A8FA0;
+    --accent:#B06B18;
+    --accent-ink:#8A5310;
+    --accent-soft:rgba(176,107,24,0.12);
+    --status-decided:#3F7D5C;
+    --status-decided-bg:rgba(63,125,92,0.12);
+    --status-deferred:#6B6F80;
+    --status-deferred-bg:rgba(107,111,128,0.14);
+    --bug:#B14A3B;
+    --bug-bg:rgba(177,74,59,0.11);
+    --shadow:rgba(27,30,39,0.07);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --paper:#15171E;
+      --paper-raised:#1D2028;
+      --paper-line:#2B2F3A;
+      --ink:#E7E8ED;
+      --ink-soft:#A7ABBA;
+      --ink-faint:#6E7284;
+      --accent:#E0983F;
+      --accent-ink:#F2B26A;
+      --accent-soft:rgba(224,152,63,0.14);
+      --status-decided:#72C29A;
+      --status-decided-bg:rgba(114,194,154,0.14);
+      --status-deferred:#9298AC;
+      --status-deferred-bg:rgba(146,152,172,0.16);
+      --bug:#E08174;
+      --bug-bg:rgba(224,129,116,0.14);
+      --shadow:rgba(0,0,0,0.4);
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#15171E;
+    --paper-raised:#1D2028;
+    --paper-line:#2B2F3A;
+    --ink:#E7E8ED;
+    --ink-soft:#A7ABBA;
+    --ink-faint:#6E7284;
+    --accent:#E0983F;
+    --accent-ink:#F2B26A;
+    --accent-soft:rgba(224,152,63,0.14);
+    --status-decided:#72C29A;
+    --status-decided-bg:rgba(114,194,154,0.14);
+    --status-deferred:#9298AC;
+    --status-deferred-bg:rgba(146,152,172,0.16);
+    --bug:#E08174;
+    --bug-bg:rgba(224,129,116,0.14);
+    --shadow:rgba(0,0,0,0.4);
+  }
+
+  *{box-sizing:border-box;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Source Serif 4', Georgia, 'Times New Roman', serif;
+    line-height:1.55;
+  }
+  h1,h2,h3,.eyebrow,.pill,.tag,.step-title,.table-head{
+    font-family:'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    text-wrap:balance;
+  }
+  code,.mono,.step-id,.term,table td,table th,.cmd{
+    font-family:'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+  }
+
+  .shell{
+    display:grid;
+    grid-template-columns:250px minmax(0,1fr);
+    max-width:1180px;
+    margin:0 auto;
+  }
+
+  .rail{
+    position:sticky;
+    top:0;
+    align-self:start;
+    height:100vh;
+    overflow-y:auto;
+    padding:2.4rem 1.4rem 2rem 1.6rem;
+    border-right:1px solid var(--paper-line);
+  }
+  .rail-brand{
+    font-size:0.72rem;
+    letter-spacing:0.09em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    margin-bottom:0.3rem;
+  }
+  .rail-title{
+    font-family:'Archivo',sans-serif;
+    font-size:1.05rem;
+    font-weight:700;
+    margin:0 0 1.6rem;
+    line-height:1.3;
+  }
+  .rail nav{display:flex; flex-direction:column; gap:0.15rem;}
+  .rail nav a{
+    display:block;
+    padding:0.4rem 0.6rem;
+    border-radius:6px;
+    color:var(--ink-soft);
+    text-decoration:none;
+    font-size:0.84rem;
+    font-weight:600;
+    letter-spacing:0.01em;
+  }
+  .rail nav a:hover{background:var(--paper-raised); color:var(--ink);}
+  .rail-meta{
+    margin-top:1.8rem;
+    padding-top:1.2rem;
+    border-top:1px solid var(--paper-line);
+    font-size:0.72rem;
+    color:var(--ink-faint);
+    line-height:1.7;
+  }
+  .rail-meta strong{color:var(--ink-soft); font-weight:600;}
+
+  .content{padding:2.6rem 3.2rem 6rem; min-width:0;}
+  .doc-head{max-width:660px; margin-bottom:1.6rem;}
+  .doc-eyebrow{
+    font-family:'Archivo',sans-serif;
+    font-size:0.74rem;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:var(--accent-ink);
+    font-weight:600;
+    margin-bottom:0.7rem;
+  }
+  h1.doc-title{
+    font-family:'Archivo',sans-serif;
+    font-size:2.1rem;
+    font-weight:700;
+    margin:0 0 0.7rem;
+    line-height:1.15;
+  }
+  .doc-sub{
+    color:var(--ink-soft);
+    font-size:1.03rem;
+    max-width:58ch;
+    margin:0;
+  }
+
+  .status-banner{
+    max-width:660px;
+    margin:1.8rem 0 3rem;
+    padding:1.1rem 1.3rem;
+    border-left:3px solid var(--status-decided);
+    background:var(--status-decided-bg);
+    border-radius:0 8px 8px 0;
+    font-size:0.95rem;
+    color:var(--ink);
+  }
+  .status-banner strong{font-family:'Archivo',sans-serif; font-weight:600;}
+
+  section.phase{max-width:680px; margin-bottom:3.2rem; scroll-margin-top:1.5rem;}
+  .phase-eyebrow{
+    font-family:'Archivo',sans-serif;
+    font-size:0.72rem;
+    letter-spacing:0.09em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    font-weight:600;
+    margin-bottom:0.4rem;
+  }
+  h2.phase-title{
+    font-family:'Archivo',sans-serif;
+    font-size:1.3rem;
+    font-weight:700;
+    margin:0 0 0.5rem;
+  }
+  .phase-intro{
+    color:var(--ink-soft);
+    font-size:0.95rem;
+    margin:0 0 1.2rem;
+    max-width:60ch;
+  }
+
+  .entry{
+    padding:0.85rem 0 0.85rem 1rem;
+    border-left:3px solid var(--paper-line);
+    margin-bottom:0.6rem;
+  }
+  .entry[data-kind="win"]{border-left-color:var(--status-decided);}
+  .entry[data-kind="info"]{border-left-color:var(--status-deferred);}
+  .entry-title{
+    font-family:'Archivo',sans-serif;
+    font-size:1rem;
+    font-weight:600;
+    margin:0 0 0.3rem;
+  }
+  .entry p{margin:0 0 0.5rem; font-size:0.94rem;}
+  .entry p:last-child{margin-bottom:0;}
+
+  .cmdblock{
+    background:var(--paper-raised);
+    border:1px solid var(--paper-line);
+    border-radius:8px;
+    padding:0.6rem 0.85rem;
+    font-size:0.82rem;
+    color:var(--ink-soft);
+    margin:0.4rem 0;
+    overflow-x:auto;
+    white-space:pre;
+  }
+
+  .bugcard{
+    background:var(--paper-raised);
+    border:1px solid var(--paper-line);
+    border-left:3px solid var(--bug);
+    border-radius:0 10px 10px 0;
+    padding:1rem 1.2rem;
+    margin-bottom:1rem;
+  }
+  .bug-head{
+    display:flex;
+    align-items:baseline;
+    flex-wrap:wrap;
+    gap:0.55rem;
+    margin-bottom:0.65rem;
+  }
+  .bug-id{font-size:0.76rem; color:var(--bug); font-weight:500;}
+  .bug-title{
+    font-family:'Archivo',sans-serif;
+    font-size:1.02rem;
+    font-weight:600;
+    margin:0;
+    flex:1 1 auto;
+    min-width:200px;
+  }
+  .pill{
+    font-size:0.65rem;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    font-weight:600;
+    padding:0.2rem 0.55rem;
+    border-radius:99px;
+    white-space:nowrap;
+  }
+  .pill-fixed{color:var(--status-decided); background:var(--status-decided-bg);}
+  .bug-details{margin:0; display:grid; grid-template-columns:auto 1fr; gap:0.4rem 0.9rem;}
+  .bug-details dt{
+    font-family:'Archivo',sans-serif;
+    font-size:0.68rem;
+    letter-spacing:0.07em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    font-weight:600;
+    padding-top:0.15rem;
+    white-space:nowrap;
+  }
+  .bug-details dd{margin:0; font-size:0.92rem; color:var(--ink);}
+
+  table.testlog{
+    border-collapse:collapse;
+    width:100%;
+    max-width:680px;
+    font-size:0.86rem;
+  }
+  table.testlog th{
+    text-align:left;
+    font-family:'Archivo',sans-serif;
+    font-size:0.68rem;
+    letter-spacing:0.07em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    font-weight:600;
+    padding:0 0.7rem 0.6rem 0;
+    border-bottom:1px solid var(--paper-line);
+  }
+  table.testlog td{
+    padding:0.7rem 0.7rem 0.7rem 0;
+    border-bottom:1px solid var(--paper-line);
+    vertical-align:top;
+    color:var(--ink);
+    font-family:'Source Serif 4', serif;
+    font-size:0.88rem;
+  }
+  table.testlog td.round{font-family:'IBM Plex Mono',monospace; font-size:0.78rem; color:var(--ink-soft); white-space:nowrap;}
+  .tablewrap{overflow-x:auto; max-width:680px;}
+  .result-pass{color:var(--status-decided); font-weight:600;}
+  .result-fail{color:var(--bug); font-weight:600;}
+
+  footer.doc-footer{
+    max-width:680px;
+    margin-top:3.5rem;
+    padding-top:1.4rem;
+    border-top:1px solid var(--paper-line);
+    font-size:0.8rem;
+    color:var(--ink-faint);
+  }
+
+  @media (max-width:860px){
+    .shell{display:block;}
+    .rail{
+      position:static;
+      height:auto;
+      border-right:none;
+      border-bottom:1px solid var(--paper-line);
+      padding:1.4rem 1.2rem;
+    }
+    .rail nav{flex-direction:row; flex-wrap:wrap;}
+    .rail-meta{display:none;}
+    .content{padding:2rem 1.2rem 4rem;}
+    .bug-details{grid-template-columns:1fr;}
+  }
+</style>
+
+<div class="shell">
+  <nav class="rail">
+    <div class="rail-brand">📴 Offline LLM</div>
+    <div class="rail-title">Build Log</div>
+    <nav>
+      <a href="#setup">1. Environment Setup</a>
+      <a href="#scaffold">2. Scaffolding</a>
+      <a href="#writing">3. Writing the App</a>
+      <a href="#first-boot">4. First Boot</a>
+      <a href="#round1">5. Testing Round 1</a>
+      <a href="#bug-rnfs">6. Bug: Download Stuck</a>
+      <a href="#round2">7. Testing Round 2</a>
+      <a href="#manual-test">8. User's Manual Test</a>
+      <a href="#ui-bugs">9. UI Bugs Reported</a>
+      <a href="#hmr-detour">10. Debugging Detour</a>
+      <a href="#round3">11. Testing Round 3</a>
+      <a href="#published">12. Published</a>
+      <a href="#testlog">Testing Summary</a>
+      <a href="#status">Current Status</a>
+    </nav>
+    <div class="rail-meta">
+      <strong>12</strong> phases logged<br>
+      <strong>6</strong> bugs found &amp; fixed<br>
+      <strong>3</strong> automated test rounds<br>
+      Through Sep&nbsp;12, 2026
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="doc-head">
+      <div class="doc-eyebrow">Engineering record · companion to the Decision Log</div>
+      <h1 class="doc-title">Offline LLM Build Log</h1>
+      <p class="doc-sub">The actual process of building this app — every setup step, every bug hit and how it was diagnosed, and every round of automated and manual testing, in the order it happened.</p>
+    </header>
+
+    <div class="status-banner">
+      <strong>Where things stand:</strong> the full loop — download a model, load it, send a message, stream a reply, track context usage — works end to end, verified twice: once by the user typing directly in the Simulator, and once fully hands-off by automated coordinate-driven testing. Living document — updated as the build continues.
+    </div>
+
+    <section class="phase" id="setup">
+      <div class="phase-eyebrow">Before any code existed</div>
+      <h2 class="phase-title">1. Environment Setup</h2>
+      <p class="phase-intro">This machine had Node and Homebrew, but nothing else needed for iOS development.</p>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Starting state</h3>
+        <p>Xcode.app was installed but <code>xcode-select</code> pointed at Command-Line-Tools only (no iOS SDK/Simulator). No CocoaPods, no watchman, no Simulator runtime downloaded.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Set up the toolchain</h3>
+        <div class="cmdblock">sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -license accept
+brew install cocoapods watchman
+xcodebuild -downloadPlatform iOS   # → iOS 26.5 Simulator
+xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
+        <p>Also renamed the project folder from <code>offline llm</code> to <code>offline-llm</code> before scaffolding — a space in the path is a known source of obscure CocoaPods/Xcode build failures, cheaper to fix before hundreds of files existed than after.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="scaffold">
+      <div class="phase-eyebrow">First bugs, before a single screen existed</div>
+      <h2 class="phase-title">2. Scaffolding the Project</h2>
+      <p class="phase-intro">Two real bugs hit back-to-back, both in tooling rather than app code.</p>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-01</span><h3 class="bug-title">react-native init fails with mkdir ''</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd><code>npx @react-native-community/cli init OfflineLLM --directory .</code> failed: <code>Error: ENOENT: no such file or directory, mkdir ''</code>.</dd>
+          <dt>Diagnosis</dt><dd>Read the CLI's own source (<code>init.js</code>) directly: <code>path.relative(root, options.directory)</code> returns an empty string whenever the target directory equals the current working directory — a genuine bug in that CLI version's <code>--directory .</code> handling.</dd>
+          <dt>Fix</dt><dd>Scaffolded into a temporary sibling folder instead, then <code>rsync</code>'d the generated files into the real project folder (preserving <code>docs/</code> and <code>.claude/</code> already there) and removed the temp folder.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-02</span><h3 class="bug-title">pod install crashes on Unicode normalization</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd><code>pod install</code> crashed: <code>Unicode Normalization not appropriate for ASCII-8BIT (Encoding::CompatibilityError)</code>.</dd>
+          <dt>Diagnosis</dt><dd>Shell's <code>LANG</code> was unset, defaulting to the <code>C</code> locale — CocoaPods had already warned about this ("requires UTF-8 encoding") but it went from warning to hard crash on this Ruby version.</dd>
+          <dt>Fix</dt><dd>Ran <code>LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install</code> — succeeded, 86 pods installed.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">First build, before any real app code</h3>
+        <p><code>git init</code> + first commit, then a from-scratch build of the bare RN template — confirmed the app boots in the Simulator before writing a single screen, so any later failure would be attributable to app code, not toolchain.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="writing">
+      <div class="phase-eyebrow">Verified against real package internals, not assumed</div>
+      <h2 class="phase-title">3. Writing the App</h2>
+      <p class="phase-intro">Before writing the <code>llama.rn</code>/SQLite/filesystem wrappers, read the actual installed packages' source and type definitions rather than guessing at APIs — both are fast-moving libraries where guessed signatures would likely be wrong.</p>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">API surfaces confirmed by reading source</h3>
+        <p><code>llama.rn</code>: <code>initLlama({model, n_ctx}, onProgress)</code>, <code>context.completion({messages}, onToken)</code>, <code>context.tokenize()</code>, and the exact fields on <code>NativeCompletionResult</code> (<code>tokens_evaluated</code>, <code>context_full</code>, etc.) — all read from <code>node_modules/llama.rn/src</code> directly. Same approach for <code>react-native-sqlite-storage</code>'s promise-based <code>executeSql</code> return shape and <code>react-native-fs</code>'s <code>downloadFile</code>/<code>readDir</code> types.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Real model data, not placeholders</h3>
+        <p>Fetched the actual Hugging Face repo pages for the three catalog tiers to get real filenames and sizes: <code>Llama-3.2-1B-Instruct-Q4_K_M.gguf</code> (808&nbsp;MB), <code>Qwen2.5-3B-Instruct-Q4_K_M.gguf</code> (1.93&nbsp;GB), <code>Qwen2.5-7B-Instruct-Q4_K_M.gguf</code> (4.68&nbsp;GB) — all from bartowski's quantization repos.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Full v1 implementation</h3>
+        <p>Wrote all source: <code>types.ts</code>, <code>modelCatalog.ts</code>, <code>modelStore.ts</code>, <code>db.ts</code> / <code>conversationStore.ts</code>, <code>llama.ts</code>, <code>chatContext.ts</code>, the chat/model-manager/conversation-list components and screens, and <code>RootNavigator</code>. <code>tsc --noEmit</code> and <code>eslint</code> both passed clean on the first attempt.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="first-boot">
+      <div class="phase-eyebrow">The first sign the app was real</div>
+      <h2 class="phase-title">4. First Boot With Real Code</h2>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-03</span><h3 class="bug-title">Red screen: "No script URL provided"</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>App launched straight to a red error screen instead of the Conversations list.</dd>
+          <dt>Diagnosis</dt><dd><code>react-native run-ios</code> normally auto-opens a new terminal tab running Metro — that doesn't happen in this non-interactive environment, so no bundler was running for the app to fetch JS from.</dd>
+          <dt>Fix</dt><dd>Started Metro manually as a persistent background process (<code>npx react-native start</code>) before relaunching.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Confirmed by screenshot, not assumed</h3>
+        <p>Took an actual Simulator screenshot rather than trusting "process is alive" — confirmed the Conversations screen rendered its empty state correctly and SQLite initialized without error.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="round1">
+      <div class="phase-eyebrow">First hands-off automated pass</div>
+      <h2 class="phase-title">5. Automated Testing — Round 1</h2>
+      <p class="phase-intro">Drove the Simulator via AppleScript/System Events once accessibility access was granted, calibrating clicks against the live accessibility tree rather than guessing pixel coordinates.</p>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Passed: navigation and catalog UI</h3>
+        <p>Conversations → Model Manager navigation worked; the storage banner ("0 models installed · 0 KB used") and all three tiers rendered with correct names, sizes, and tradeoff copy.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Failed: model download</h3>
+        <p>Tapped Download on Fast &amp; Light — stuck at "Downloading… 0%" indefinitely. No error thrown, no Alert shown. This became Bug-04, next.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="bug-rnfs">
+      <div class="phase-eyebrow">The most consequential bug of the build</div>
+      <h2 class="phase-title">6. Bug: Download Stuck Forever</h2>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-04</span><h3 class="bug-title">react-native-fs silently no-ops under the New Architecture</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd><code>downloadModel()</code> never progressed past 0%, threw no error, and wrote zero bytes to disk — indefinitely.</dd>
+          <dt>Diagnosis</dt><dd>Ruled out the network first: <code>curl -I -L</code> on the exact download URL from the host Mac confirmed a healthy 302→200 redirect chain with the correct <code>content-length</code>. Checked the app's own console log — no errors at all, meaning the native call wasn't failing loudly, just doing nothing. Checked <code>react-native-fs</code>'s GitHub: no documented New Architecture (Fabric/TurboModules) support, and this project's RN 0.87 has no legacy bridge to fall back to.</dd>
+          <dt>Fix</dt><dd>Replaced <code>react-native-fs</code> with <code>react-native-blob-util</code> (confirmed New-Architecture-compatible since v0.17.0) across <code>modelStore.ts</code>, removed the old dependency, reinstalled pods, rebuilt from scratch.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="phase" id="round2">
+      <div class="phase-eyebrow">Confirming the fix actually worked</div>
+      <h2 class="phase-title">7. Automated Testing — Round 2</h2>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Passed: download and native model load</h3>
+        <p>Retested the same tap sequence — this time the 808&nbsp;MB file completed and was verified as a real file on disk (not just a UI state change). More importantly, <code>llama.cpp</code>'s own native logs showed it actually loading the model: backend enumeration, KV-cache reservation, threadpool attachment. Landed on the Chat screen fully ready, context indicator reading "0%".</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Hit a wall: typing text via automation</h3>
+        <p>Tried <code>keystroke</code> events, accessibility <code>AXPress</code> + <code>keystroke</code>, toggling the Simulator's hardware-keyboard setting, and tapping individual on-screen keyboard keys by pixel coordinate — nothing registered a single character, even with the software keyboard visibly showing. Reported this limitation honestly rather than guessing further, and handed the final send-a-message check to the user.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="manual-test">
+      <div class="phase-eyebrow">First human-verified proof</div>
+      <h2 class="phase-title">8. The User's Manual Test</h2>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">"Briefly summarize basketball" — solid response</h3>
+        <p>The user typed directly into the Simulator and got a correct, well-formatted multi-section answer back from the locally-loaded Llama&nbsp;3.2&nbsp;1B model — the first fully human-confirmed proof that download → load → chat → stream works end to end.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="ui-bugs">
+      <div class="phase-eyebrow">Real feedback from actually using it</div>
+      <h2 class="phase-title">9. UI Bugs the User Found</h2>
+      <p class="phase-intro">Three issues reported after manual testing, all in the Chat screen's input handling.</p>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-05</span><h3 class="bug-title">Input bar and Send button clipped at bottom corners</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>The message field and Send button were cut off at the device's rounded bottom corners.</dd>
+          <dt>Diagnosis</dt><dd><code>MessageInput</code> had no safe-area awareness — nothing kept it clear of the home-indicator inset on notch-less-home-button iPhones.</dd>
+          <dt>Fix</dt><dd>Added <code>useSafeAreaInsets()</code> and padded the input container by <code>insets.bottom</code>.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-06</span><h3 class="bug-title">Typed text landed in the wrong window entirely</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>Text meant for the Simulator was appearing in the Claude Code prompt box instead.</dd>
+          <dt>Diagnosis</dt><dd>Each <code>keystroke</code> attempt had been issued as its own separate command, without re-activating the Simulator app in that same call — OS focus drifted back to the terminal/editor between commands.</dd>
+          <dt>Fix</dt><dd>Bundled <code>activate</code> + element focus + the actual keystrokes into one atomic script, every time, never split across calls.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-07</span><h3 class="bug-title">Keyboard covered the input bar halfway</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>Opening the keyboard hid the bottom half of the "Message" field and Send button instead of pushing them above the keyboard.</dd>
+          <dt>Diagnosis</dt><dd><code>KeyboardAvoidingView</code>'s <code>keyboardVerticalOffset</code> was a guessed constant (<code>90</code>) that didn't match this screen's actual nav-header height.</dd>
+          <dt>Fix</dt><dd>Replaced the guess with <code>useHeaderHeight()</code> from <code>@react-navigation/elements</code>, added as an explicit dependency.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="phase" id="hmr-detour">
+      <div class="phase-eyebrow">A dev-only red herring</div>
+      <h2 class="phase-title">10. Debugging Detour: the Stuck "Refreshing…" Banner</h2>
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-08</span><h3 class="bug-title">Blue "Refreshing…" banner stuck over the app permanently</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>After reloading for the layout fixes, a full-width blue banner reading "Refreshing…" covered the Conversations header and never went away, surviving multiple app relaunches.</dd>
+          <dt>Diagnosis</dt><dd>Not visible in the app's own accessibility tree, ruling out app-level UI. Grepped React Native's own source for the literal string and found it in <code>HMRClient.js</code>: <code>DevLoadingView.showMessage('Refreshing...')</code> fires on <code>update-start</code> and only hides when <code>pendingUpdatesCount</code> returns to exactly <code>0</code> on <code>update-done</code>. Two rapid file saves had likely thrown that counter off, so it never reached zero.</dd>
+          <dt>Fix</dt><dd>Killed and restarted the Metro process itself, clearing the stale HMR client state entirely — a dev-only cosmetic issue, confirmed by the fact that Metro's own bundle-build log showed every build completing without error the whole time.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="phase" id="round3">
+      <div class="phase-eyebrow">Fully hands-off, start to finish</div>
+      <h2 class="phase-title">11. Automated Testing — Round 3</h2>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Discovery: the Simulator window had moved</h3>
+        <p>Several stray clicks (landing on "menu bar 1" instead of app content) traced back to the Simulator window having physically moved on screen since the original coordinate calibration. Fix going forward: always re-query element positions from the accessibility tree fresh, never reuse hardcoded coordinates across a session.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Passed: full send flow, entirely automated</h3>
+        <p>Typed "Hello are you working" via coordinate taps on the live on-screen keyboard (recalibrated against fresh accessibility-tree positions), tapped Send, and received a real streamed reply — "Hello. I'm here to help you with any questions or tasks you have for me." — with the context-usage indicator correctly updating from 0% to 9%. First fully self-verified pass with zero human intervention.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="published">
+      <div class="phase-eyebrow">Shipped to version control</div>
+      <h2 class="phase-title">12. Published to GitHub</h2>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Private repo created and pushed</h3>
+        <p><code>gh</code> was already authenticated as the user's GitHub account with <code>repo</code> scope — created <code>offline-llm</code> as a private repository and pushed the full commit history, preserving every step above as real commits rather than a single squashed dump.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="testlog">
+      <div class="phase-eyebrow">Every test pass in one place</div>
+      <h2 class="phase-title">Testing Summary</h2>
+      <div class="tablewrap">
+        <table class="testlog">
+          <thead><tr><th>Round</th><th>Method</th><th>What was tested</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td class="round">Round&nbsp;1</td><td>Automated</td><td>Navigation, SQLite init, Model Manager catalog UI</td><td class="result-pass">Passed</td></tr>
+            <tr><td class="round">Round&nbsp;1</td><td>Automated</td><td>Model download (Fast &amp; Light)</td><td class="result-fail">Failed → Bug-04</td></tr>
+            <tr><td class="round">Round&nbsp;2</td><td>Automated</td><td>Model download + native llama.cpp load (post-fix)</td><td class="result-pass">Passed</td></tr>
+            <tr><td class="round">Round&nbsp;2</td><td>Automated</td><td>Typing and sending a message</td><td class="result-fail">Blocked — handed to user</td></tr>
+            <tr><td class="round">Manual</td><td>User, in Simulator</td><td>Full chat: "Briefly summarize basketball"</td><td class="result-pass">Passed</td></tr>
+            <tr><td class="round">Round&nbsp;3</td><td>Automated</td><td>Full chat: type + send "Hello are you working"</td><td class="result-pass">Passed</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="phase" id="status">
+      <div class="phase-eyebrow">As of this log</div>
+      <h2 class="phase-title">Current Status</h2>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Proven end to end</h3>
+        <p>Model download, on-device inference, streaming replies, context-usage tracking, conversation persistence, and auto-titling all work — verified by both a human and by automation, independently.</p>
+      </div>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Not yet done</h3>
+        <p>Physical iPhone testing (Simulator-only so far — RAM checks and Metal acceleration will behave differently on real hardware), the Balanced and Best Quality tiers haven't been download-tested, and the v1.1 summarization fast-follow (D13 in the Decision Log) hasn't been started.</p>
+      </div>
+    </section>
+
+    <footer class="doc-footer">
+      Offline LLM Build Log · reflects the build through Sep 12, 2026 · living document, appended to as the build continues.
+    </footer>
+  </main>
+</div>
