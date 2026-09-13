@@ -448,6 +448,7 @@
       <article class="decision" data-status="decided">
         <div class="decision-head"><span class="d-id">D23</span><h3 class="d-title">RAM soft-warning before selecting Best Quality</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
         <p class="d-rationale">Check device RAM and warn before letting someone pick the ~7-8B tier if it's likely to crash or thermal-throttle, rather than letting it fail silently later. Added after research found RAM-driven crashes are the single most repeated complaint category across every competitor studied.</p>
+        <p class="d-rationale"><strong>Thresholds recalculated</strong> from the original rough estimates (2/3/6&nbsp;GB) to 3/5/8&nbsp;GB, using model size + KV cache at each tier's <span class="term">n_ctx</span> + native compute buffers (258.5&nbsp;MiB measured on Fast&nbsp;&amp;&nbsp;Light, extrapolated for the other two — not yet measured directly) + ~120MB RN runtime overhead, divided by ~0.70 for iOS's practical per-app memory ceiling versus total device RAM. The Best Quality number is the substantive finding: ~8GB, not 6 — it now cautions on nearly every current iPhone except the newest largest-RAM models, since the old threshold likely under-warned on exactly the tier where a crash is most likely.</p>
       </article>
     </section>
 
