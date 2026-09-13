@@ -69,18 +69,6 @@ src/
   navigation/     RootNavigator
 ```
 
-## Why is this almost all TypeScript?
-
-GitHub's language breakdown for this repo is roughly 90% TypeScript, with small slivers of Kotlin, Ruby, Swift, and JavaScript. That's not a gap in the "real" (native/backend-style) work — it's what a React Native app's architecture actually looks like:
-
-- **All of the plumbing lives in TypeScript.** The SQLite schema and paginated queries, the model-download and storage-management logic, the `llama.cpp` wrapper, the sliding-window context-pruning algorithm — that *is* the backend-shaped work, and in React Native it's written in the same language as the UI, not a separate server language. There's no separate backend here to write, by design: everything runs on-device.
-- **Swift (2.4%) is one file**: `ios/OfflineLLM/AppDelegate.swift`, generated once by the React Native CLI and never hand-modified. This matches the original design goal directly — avoid needing to write Swift for app logic.
-- **Kotlin (3.2%) is two files** (`MainActivity.kt`, `MainApplication.kt`) from the same initial scaffold — and notably, they've never been built or run at all. This project is iOS-only for now (Android was explicitly deferred, not rejected); this is inert boilerplate sitting in the repo, not active code.
-- **Ruby (2.8%)** is `Gemfile` + `ios/Podfile` — CocoaPods' dependency manifest format, declarative config rather than logic.
-- **JavaScript (1.5%)** is a handful of config files that predate TypeScript by convention — `metro.config.js`, `babel.config.js`, `jest.config.js`, `index.js` (the one-line RN entry point), plus lint/format configs.
-
-**What this will look like going forward**: expect TypeScript's share to grow, not shrink, as more screens and services get added — none of the planned work (the summarization fast-follow, storage/model-management UX, RAM warnings) requires touching native code. The Swift/Ruby slivers will stay essentially flat since they're boilerplate, not feature surface. Kotlin will either stay flat and unused or shrink to zero if the unused `android/` folder is ever removed to match the iOS-only decision. The only thing that would meaningfully grow the native-code share is writing a custom native module by hand — nothing currently planned needs that, since `llama.rn`, SQLite, and `react-native-blob-util` all ship their own native implementations as dependencies (which live in `node_modules`, excluded from this repo and from these language stats entirely).
-
 ## Documentation
 
 This project keeps two living engineering docs, updated as the build continues:
