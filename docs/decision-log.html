@@ -414,8 +414,8 @@
       <p class="group-intro">What model(s) actually run on the phone, and how they get there.</p>
 
       <article class="decision" data-status="decided">
-        <div class="decision-head"><span class="d-id">D06</span><h3 class="d-title">Three curated quality tiers, not one default model</h3><span class="pill pill-decided">Decided</span></div>
-        <p class="d-rationale">The tradeoff between a small model's weak nuance/reasoning and a phone's limited RAM and battery has no single right answer — it surfaced directly while discussing what an on-device model would miss versus a full-size LLM (cultural nuance, keigo, idioms). <strong>Fast&nbsp;&amp;&nbsp;Light</strong> (~1–2B), <strong>Balanced</strong> (~3–4B), and <strong>Best&nbsp;Quality</strong> (~7–8B) — all Q4-quantized — let the person choose the tradeoff instead of inheriting one.</p>
+        <div class="decision-head"><span class="d-id">D06</span><h3 class="d-title">Three curated quality tiers, not one default model</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-confirmed</span></div>
+        <p class="d-rationale">The tradeoff between a small model's weak nuance/reasoning and a phone's limited RAM and battery has no single right answer — it surfaced directly while discussing what an on-device model would miss versus a full-size LLM (cultural nuance, keigo, idioms). <strong>Fast&nbsp;&amp;&nbsp;Light</strong> (~1–2B), <strong>Balanced</strong> (~3–4B), and <strong>Best&nbsp;Quality</strong> (~7–8B) — all Q4-quantized — let the person choose the tradeoff instead of inheriting one. Indirectly confirmed by competitive research: RAM-driven crashes from loading oversized models are the most repeated complaint industry-wide (see below) — curated tiers structurally reduce exposure to that failure mode versus letting someone load an arbitrary GGUF file.</p>
         <p class="d-alt"><span class="alt-label">Considered</span>Shipping one default model — rejected once the quality-vs-resources tradeoff was made explicit</p>
       </article>
 
@@ -550,7 +550,7 @@
     <section class="group" id="research">
       <div class="eyebrow">Checked against reality before writing more code</div>
       <h2 class="group-title">Competitive Research</h2>
-      <p class="group-intro">What's already been built in this space, sourced from App Store reviews, GitHub issues, and developer statements — not marketing copy. Full findings feed D22–D23 above.</p>
+      <p class="group-intro">What's already been built in this space, sourced from App Store reviews, GitHub issues, and developer statements — not marketing copy. Findings created D22–D23 outright, and independently validated D06, D10, D12, and D15 above.</p>
       <ul class="research-list">
         <li>The context-window sliding-fix is the single most validated part of this plan — PocketPal AI (the closest architectural comparison: also React Native + <code>llama.rn</code>) has App Store reviews naming the exact absence of "automatic context sliding window," and Private LLM's own developer publicly admitted responses "degrade and look like gibberish" past the context limit.<span class="src">Sourced: PocketPal App Store reviews, PocketPal GitHub issues #371 / #409, Private LLM developer review response</span></li>
         <li>RAM-driven crashes on oversized models are the most repeated complaint category industry-wide.<span class="src">Sourced: PocketPal issues #89 / #231 / #140, ChatterUI issues #509 / #498 / #523 / #173, Private LLM iPad Pro M5 crash reports, MLC Chat iOS RAM crashes</span></li>
