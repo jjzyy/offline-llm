@@ -1,0 +1,56 @@
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { Conversation } from '../types';
+
+export function ConversationListItem({
+  conversation,
+  onPress,
+  onDelete,
+}: {
+  conversation: Conversation;
+  onPress: () => void;
+  onDelete: () => void;
+}) {
+  const date = new Date(conversation.updatedAt);
+  const dateLabel = date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+
+  return (
+    <TouchableOpacity style={styles.row} onPress={onPress} onLongPress={onDelete}>
+      <View style={styles.textColumn}>
+        <Text style={styles.title} numberOfLines={1}>
+          {conversation.title}
+        </Text>
+      </View>
+      <Text style={styles.date}>{dateLabel}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E7EB',
+    backgroundColor: '#FFFFFF',
+  },
+  textColumn: {
+    flex: 1,
+    marginRight: 8,
+  },
+  title: {
+    fontSize: 16,
+    color: '#111827',
+    fontWeight: '500',
+  },
+  date: {
+    fontSize: 13,
+    color: '#9CA3AF',
+  },
+});
