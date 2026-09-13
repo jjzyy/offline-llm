@@ -1,97 +1,95 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Offline LLM
 
-# Getting Started
+A fully offline chat app for iOS — the LLM runs entirely on-device, with zero network calls needed once a model is downloaded. Built after a trip to Japan with frequent connectivity gaps and a lot of unanswered questions about language and culture in the moment.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## What it does
 
-## Step 1: Start Metro
+- **Three curated model tiers** — Fast & Light, Balanced, Best Quality — each with a plain-language tradeoff description, so you choose deliberately instead of inheriting one compromise.
+- **Fully offline inference** — the only network call anywhere in the app is the one-time model download.
+- **Multiple saved conversations**, persisted in on-device SQLite, with pagination so history never slows the app down as it grows.
+- **A context-window manager that's honest about its limits**: a sliding-window prompt builder prunes old messages at clean boundaries (never mid-message), and a live context-usage indicator shows exactly how full the model's memory is — the specific fix for a "forgets/hallucinates mid-conversation" failure mode this project set out to avoid.
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Tech stack
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+| Layer | Choice |
+|---|---|
+| App framework | React Native (TypeScript) |
+| On-device inference | [`llama.rn`](https://github.com/mybigday/llama.rn) (llama.cpp binding), GGUF models |
+| Storage | SQLite (`react-native-sqlite-storage`) |
+| Model downloads | `react-native-blob-util` |
+| Navigation | React Navigation (native-stack) |
 
-```sh
-# Using npm
-npm start
+React Native was chosen specifically so app logic never requires writing Swift — see **[Why is this almost all TypeScript?](#why-is-this-almost-all-typescript)** below if that surprised you.
 
-# OR using Yarn
-yarn start
-```
+## Setup
 
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+Requires a Mac with Xcode. First-time environment setup:
 
 ```sh
-bundle install
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -license accept
+brew install cocoapods watchman
+xcodebuild -downloadPlatform iOS   # downloads an iOS Simulator runtime
 ```
 
-Then, and every time you update your native dependencies, run:
+Then, from the project root:
 
 ```sh
-bundle exec pod install
+npm install
+cd ios && pod install && cd ..
 ```
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+Metro (the JS bundler) needs to be running in its own terminal:
 
 ```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
+npx react-native start
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+With Metro running, in a second terminal:
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+```sh
+npx react-native run-ios
+```
 
-## Step 3: Modify your app
+To run on a physical iPhone instead of the Simulator: open `ios/OfflineLLM.xcworkspace` in Xcode, sign in with your Apple ID under Xcode → Settings → Accounts, select your iPhone as the build target under Signing & Capabilities, and run from there. First launch requires trusting the developer certificate on the phone (Settings → General → VPN & Device Management).
 
-Now that you have successfully run the app, let's make changes!
+## Project structure
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+```
+src/
+  screens/        ConversationListScreen, ModelManagerScreen, ChatScreen
+  services/
+    modelCatalog.ts     curated model tiers (name, size, n_ctx, tradeoffs)
+    modelStore.ts       download / delete / storage-footprint / RAM check
+    db.ts               SQLite connection + schema
+    conversationStore.ts  paginated CRUD over conversations & messages
+    llama.ts            llama.rn wrapper (load model, stream completion)
+    chatContext.ts       sliding-window prompt builder + usage tracking
+  components/     ChatBubble, MessageInput, ModelListItem, ConversationListItem
+  navigation/     RootNavigator
+```
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+## Why is this almost all TypeScript?
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+GitHub's language breakdown for this repo is roughly 90% TypeScript, with small slivers of Kotlin, Ruby, Swift, and JavaScript. That's not a gap in the "real" (native/backend-style) work — it's what a React Native app's architecture actually looks like:
 
-## Congratulations! :tada:
+- **All of the plumbing lives in TypeScript.** The SQLite schema and paginated queries, the model-download and storage-management logic, the `llama.cpp` wrapper, the sliding-window context-pruning algorithm — that *is* the backend-shaped work, and in React Native it's written in the same language as the UI, not a separate server language. There's no separate backend here to write, by design: everything runs on-device.
+- **Swift (2.4%) is one file**: `ios/OfflineLLM/AppDelegate.swift`, generated once by the React Native CLI and never hand-modified. This matches the original design goal directly — avoid needing to write Swift for app logic.
+- **Kotlin (3.2%) is two files** (`MainActivity.kt`, `MainApplication.kt`) from the same initial scaffold — and notably, they've never been built or run at all. This project is iOS-only for now (Android was explicitly deferred, not rejected); this is inert boilerplate sitting in the repo, not active code.
+- **Ruby (2.8%)** is `Gemfile` + `ios/Podfile` — CocoaPods' dependency manifest format, declarative config rather than logic.
+- **JavaScript (1.5%)** is a handful of config files that predate TypeScript by convention — `metro.config.js`, `babel.config.js`, `jest.config.js`, `index.js` (the one-line RN entry point), plus lint/format configs.
 
-You've successfully run and modified your React Native App. :partying_face:
+**What this will look like going forward**: expect TypeScript's share to grow, not shrink, as more screens and services get added — none of the planned work (the summarization fast-follow, storage/model-management UX, RAM warnings) requires touching native code. The Swift/Ruby slivers will stay essentially flat since they're boilerplate, not feature surface. Kotlin will either stay flat and unused or shrink to zero if the unused `android/` folder is ever removed to match the iOS-only decision. The only thing that would meaningfully grow the native-code share is writing a custom native module by hand — nothing currently planned needs that, since `llama.rn`, SQLite, and `react-native-blob-util` all ship their own native implementations as dependencies (which live in `node_modules`, excluded from this repo and from these language stats entirely).
 
-### Now what?
+## Documentation
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+This project keeps two living engineering docs, updated as the build continues:
 
-# Troubleshooting
+- **[Decision Log](docs/decision-log.html)** — every technical decision made and why, including findings from researching existing offline-LLM apps (PocketPal, Private LLM, MLC Chat, and others)
+- **[Build Log](docs/build-log.html)** — the full build process: environment setup, every bug hit and how it was diagnosed, and every round of automated and manual testing
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
+Open either file directly in a browser after cloning — they're self-contained HTML, no build step needed.
 
-# Learn More
+## Status
 
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Download → load → chat → stream → context-tracking all work end to end, verified both manually and via automated testing in the iOS Simulator. Not yet done: physical-device testing, the Balanced/Best Quality tiers haven't been download-tested, and context summarization (the v1.1 fast-follow) hasn't been started.
