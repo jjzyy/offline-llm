@@ -12,6 +12,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
+import { useHeaderHeight } from '@react-navigation/elements';
 import {
   appendMessage,
   getAllMessagesForPrompt,
@@ -36,6 +37,7 @@ export function ChatScreen() {
   const navigation = useNavigation<Navigation>();
   const route = useRoute<ChatRoute>();
   const { conversationId } = route.params;
+  const headerHeight = useHeaderHeight();
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [contextSize, setContextSize] = useState(4096);
@@ -192,7 +194,7 @@ export function ChatScreen() {
     <KeyboardAvoidingView
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={90}
+      keyboardVerticalOffset={headerHeight}
     >
       <View style={styles.usageBar}>
         <Text style={[styles.usageText, { color: usageColor }]}>

@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export function MessageInput({
   onSend,
@@ -15,6 +16,7 @@ export function MessageInput({
   disabled?: boolean;
 }) {
   const [text, setText] = useState('');
+  const insets = useSafeAreaInsets();
 
   const handleSend = () => {
     const trimmed = text.trim();
@@ -26,7 +28,7 @@ export function MessageInput({
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: Math.max(8, insets.bottom) }]}>
       <TextInput
         style={styles.input}
         value={text}

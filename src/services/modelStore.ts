@@ -1,14 +1,20 @@
-import RNFS from 'react-native-fs';
+import RNBlobUtil from 'react-native-blob-util';
 import DeviceInfo from 'react-native-device-info';
 import { MODEL_CATALOG, getCatalogEntry } from './modelCatalog';
 import type { InstalledModel, ModelCatalogEntry } from '../types';
 
-const MODELS_DIR = `${RNFS.DocumentDirectoryPath}/models`;
+// react-native-fs has no documented support for React Native's New
+// Architecture (this project's RN 0.87 has no legacy bridge to fall back
+// on) — its downloadFile() silently never progressed or errored, just sat
+// at 0% forever. react-native-blob-util is the actively maintained,
+// New-Architecture-compatible replacement, used here for all filesystem
+// access to avoid running two overlapping filesystem libraries.
+const MODELS_DIR = `${RNBlobUtil.fs.dirs.DocumentDir}/models`;
 
 async function ensureModelsDir(): Promise<void> {
-  const exists = await RNFS.exists(MODELS_DIR);
+  const exists = await RNBlobUtil.fs.exists(MODELS_DIR);
   if (!exists) {
-    await RNFS.mkdir(MODELS_DIR);
+    await RNBlobUtil.fs.mkdir(MODELS_DIR);
   }
 }
 
@@ -18,20 +24,22 @@ function filePathFor(filename: string): string {
 
 export async function listInstalledModels(): Promise<InstalledModel[]> {
   await ensureModelsDir();
-  const entries = await RNFS.readDir(MODELS_DIR);
+  const filenames = await RNBlobUtil.fs.ls(MODELS_DIR);
   const installed: InstalledModel[] = [];
 
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.gguf')) {
+  for (const filename of filenames) {
+    if (!filename.endsWith('.gguf')) {
       continue;
     }
-    const catalogEntry = MODEL_CATALOG.find(m => m.filename === entry.name);
+    const path = filePathFor(filename);
+    const stat = await RNBlobUtil.fs.stat(path);
+    const catalogEntry = MODEL_CATALOG.find(m => m.filename === filename);
     installed.push({
-      id: catalogEntry?.id ?? `custom-${entry.name}`,
-      name: catalogEntry?.name ?? entry.name.replace(/\.gguf$/, ''),
+      id: catalogEntry?.id ?? `custom-${filename}`,
+      name: catalogEntry?.name ?? filename.replace(/\.gguf$/, ''),
       tier: catalogEntry?.tier ?? 'custom',
-      filePath: entry.path,
-      fileSizeBytes: entry.size,
+      filePath: path,
+      fileSizeBytes: Number(stat.size),
       contextSize: catalogEntry?.contextSize ?? 4096,
     });
   }
@@ -48,7 +56,7 @@ export async function getTotalStorageUsedBytes(): Promise<number> {
 }
 
 export async function isModelInstalled(filename: string): Promise<boolean> {
-  return RNFS.exists(filePathFor(filename));
+  return RNBlobUtil.fs.exists(filePathFor(filename));
 }
 
 export type DownloadProgress = {
@@ -65,36 +73,39 @@ export async function downloadModel(
   const destination = filePathFor(entry.filename);
   const tempDestination = `${destination}.part`;
 
-  const { promise } = RNFS.downloadFile({
-    fromUrl: entry.downloadUrl,
-    toFile: tempDestination,
-    background: true,
-    discretionary: false,
-    progressDivider: 2,
-    progress: res => {
-      onProgress?.({
-        bytesWritten: res.bytesWritten,
-        totalBytes: res.contentLength,
-        fraction: res.contentLength > 0 ? res.bytesWritten / res.contentLength : 0,
-      });
-    },
+  const task = RNBlobUtil.config({
+    path: tempDestination,
+    overwrite: true,
+    timeout: 1800000, // 30 min ceiling for even the largest tier on a slow link
+    indicator: true,
+  }).fetch('GET', entry.downloadUrl);
+
+  task.progress({ interval: 250 }, (received, total) => {
+    const receivedNum = Number(received);
+    const totalNum = Number(total);
+    onProgress?.({
+      bytesWritten: receivedNum,
+      totalBytes: totalNum,
+      fraction: totalNum > 0 ? receivedNum / totalNum : 0,
+    });
   });
 
-  const result = await promise;
-  if (result.statusCode && result.statusCode >= 400) {
-    await RNFS.unlink(tempDestination).catch(() => undefined);
-    throw new Error(`Download failed with status ${result.statusCode}`);
+  const res = await task;
+  const status = res.info().status;
+  if (status >= 400) {
+    await RNBlobUtil.fs.unlink(tempDestination).catch(() => undefined);
+    throw new Error(`Download failed with status ${status}`);
   }
 
-  await RNFS.moveFile(tempDestination, destination);
+  await RNBlobUtil.fs.mv(tempDestination, destination);
   return destination;
 }
 
 export async function deleteModel(filename: string): Promise<void> {
   const path = filePathFor(filename);
-  const exists = await RNFS.exists(path);
+  const exists = await RNBlobUtil.fs.exists(path);
   if (exists) {
-    await RNFS.unlink(path);
+    await RNBlobUtil.fs.unlink(path);
   }
 }
 
