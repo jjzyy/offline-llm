@@ -205,6 +205,7 @@
   }
   .pill-decided{color:var(--status-decided); background:var(--status-decided-bg);}
   .pill-deferred{color:var(--status-deferred); background:var(--status-deferred-bg);}
+  .pill-sourced{color:var(--accent-ink); background:var(--accent-soft);}
   .d-rationale{margin:0 0 0.35rem; font-size:0.95rem; color:var(--ink);}
   .d-alt{margin:0; font-size:0.78rem; color:var(--ink-faint);}
   .d-alt .alt-label{
@@ -299,6 +300,20 @@
     border-radius:5px;
   }
 
+  .research-list{max-width:680px; margin:0; padding:0; list-style:none;}
+  .research-list li{
+    padding:0.85rem 0 0.85rem 1rem;
+    border-left:3px solid var(--accent);
+    margin-bottom:0.55rem;
+    font-size:0.94rem;
+  }
+  .research-list .src{
+    display:block;
+    margin-top:0.3rem;
+    font-size:0.74rem;
+    color:var(--ink-faint);
+  }
+
   footer.doc-footer{
     max-width:680px;
     margin-top:3.5rem;
@@ -337,12 +352,13 @@
       <a href="#structure">App Structure</a>
       <a href="#devenv">Dev Environment</a>
       <a href="#setup-log">Setup Log</a>
+      <a href="#research">Competitive Research</a>
       <a href="#model-guide">Claude Model Guide</a>
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>21</strong> decisions logged<br>
-      <strong>18</strong> decided · <strong>3</strong> deferred<br>
+      <strong>23</strong> decisions logged<br>
+      <strong>20</strong> decided · <strong>3</strong> deferred<br>
       Through Sep&nbsp;12, 2026
     </div>
   </nav>
@@ -417,6 +433,16 @@
         <div class="decision-head"><span class="d-id">D09</span><h3 class="d-title">Zero network calls except the explicit model download</h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">This is the whole premise of the app: it has to work with zero connectivity, the exact situation that motivated building it. Networking is scoped to nothing beyond the one action — fetching a model file — that unavoidably needs it.</p>
       </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D22</span><h3 class="d-title">Show storage footprint before download, plus one-tap delete</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">Each model's download size shown before confirming, a running total of disk used by installed models, and a one-tap delete. Added after competitive research found this is a widely unsolved gap — MLC Chat users reportedly burn ~10GB on duplicate downloads with no in-app guidance preventing it.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D23</span><h3 class="d-title">RAM soft-warning before selecting Best Quality</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">Check device RAM and warn before letting someone pick the ~7-8B tier if it's likely to crash or thermal-throttle, rather than letting it fail silently later. Added after research found RAM-driven crashes are the single most repeated complaint category across every competitor studied.</p>
+      </article>
     </section>
 
     <section class="group" id="context">
@@ -435,8 +461,8 @@
       </article>
 
       <article class="decision" data-status="decided">
-        <div class="decision-head"><span class="d-id">D12</span><h3 class="d-title">Visible context-usage indicator + an in-chat pruning divider</h3><span class="pill pill-decided">Decided</span></div>
-        <p class="d-rationale">Turns "the bot mysteriously forgot what I said" — the actual complaint about the prior app — into something visible ahead of time: a live usage bar/token count, and a divider in the chat log itself the moment older turns actually drop out of the prompt.</p>
+        <div class="decision-head"><span class="d-id">D12</span><h3 class="d-title">Visible context-usage indicator + an in-chat pruning divider</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-confirmed</span></div>
+        <p class="d-rationale">Turns "the bot mysteriously forgot what I said" — the actual complaint about the prior app — into something visible ahead of time: a live usage bar/token count, and a divider in the chat log itself the moment older turns actually drop out of the prompt. Competitive research (see below) found no on-device LLM app currently exposes context usage to the user at all — worth the extra polish of naming which messages will drop next, not just a bare percentage.</p>
       </article>
 
       <article class="decision" data-status="deferred">
@@ -519,6 +545,20 @@
         <div class="line"><span class="ok">✓</span><span class="cmd">xcrun simctl create "iPhone 16 Pro (OfflineLLM)"</span></div>
         <div class="line"><span class="open">→</span><span class="cmd">git init</span><span class="res">— not yet a git repo; worth doing before scaffolding starts</span></div>
       </div>
+    </section>
+
+    <section class="group" id="research">
+      <div class="eyebrow">Checked against reality before writing more code</div>
+      <h2 class="group-title">Competitive Research</h2>
+      <p class="group-intro">What's already been built in this space, sourced from App Store reviews, GitHub issues, and developer statements — not marketing copy. Full findings feed D22–D23 above.</p>
+      <ul class="research-list">
+        <li>The context-window sliding-fix is the single most validated part of this plan — PocketPal AI (the closest architectural comparison: also React Native + <code>llama.rn</code>) has App Store reviews naming the exact absence of "automatic context sliding window," and Private LLM's own developer publicly admitted responses "degrade and look like gibberish" past the context limit.<span class="src">Sourced: PocketPal App Store reviews, PocketPal GitHub issues #371 / #409, Private LLM developer review response</span></li>
+        <li>RAM-driven crashes on oversized models are the most repeated complaint category industry-wide.<span class="src">Sourced: PocketPal issues #89 / #231 / #140, ChatterUI issues #509 / #498 / #523 / #173, Private LLM iPad Pro M5 crash reports, MLC Chat iOS RAM crashes</span></li>
+        <li>Storage/model-management UX (footprint shown before download, easy delete) is a documented, unsolved gap.<span class="src">Sourced: MLC Chat third-party review — ~10GB burned on duplicate downloads, no in-app guidance</span></li>
+        <li>Multi-conversation SQLite storage matches, rather than exceeds, the bar serious competitors already clear.<span class="src">Sourced: PocketPal AI ships WatermelonDB (SQLite-backed); Private LLM lacked conversation history until a promised v2, and users complained directly about it</span></li>
+        <li>Two apps in this exact category were pulled from the App Store with no public explanation available — worth reviewing Apple's current guidelines on downloadable model weights before submission, with a TestFlight fallback plan.<span class="src">Sourced: LLM Farm README ("temporarily unavailable" since Aug 2025), MLC-LLM GitHub issue #3235</span></li>
+        <li>Cautionary case study: an app marketed as "local/private" where users report the local features are the unreliable ones and the paid cloud features are what actually works — the exact reputational trap a 100%-offline app can't afford, since there's no cloud fallback to soften a broken local feature.<span class="src">Sourced: Layla user reviews</span></li>
+      </ul>
     </section>
 
     <section class="group" id="model-guide">
