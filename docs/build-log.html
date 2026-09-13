@@ -334,12 +334,14 @@
       <a href="#hmr-detour">10. Debugging Detour</a>
       <a href="#round3">11. Testing Round 3</a>
       <a href="#published">12. Published</a>
+      <a href="#readme">13. README Rewrite</a>
+      <a href="#ram-recalc">14. Swift Reconsidered, RAM Recalculated</a>
       <a href="#testlog">Testing Summary</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>12</strong> phases logged<br>
-      <strong>6</strong> bugs found &amp; fixed<br>
+      <strong>14</strong> phases logged<br>
+      <strong>8</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
       Through Sep&nbsp;12, 2026
     </div>
@@ -570,6 +572,40 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="readme">
+      <div class="phase-eyebrow">Making the repo legible to a visitor</div>
+      <h2 class="phase-title">13. Rewriting the README</h2>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Replaced the default RN-template README</h3>
+        <p>The repo still had the generic <code>react-native init</code> boilerplate README — replaced it with a real overview: what the app does, the tech stack, accurate setup steps for this project's actual environment, project structure, and links to the Decision Log and Build Log.</p>
+      </div>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Explained, then trimmed, the language-breakdown question</h3>
+        <p>GitHub's language stats showed ~90% TypeScript with small Kotlin/Ruby/Swift/JavaScript slivers, prompting a question about whether that's normal for a React Native project (it is — backend-shaped logic lives in TS by architecture; the native slivers are almost entirely untouched scaffold boilerplate, including an <code>android/</code> folder never built since D02 deferred Android). Added that explanation to the README, then removed it per feedback, keeping only the general project overview.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="ram-recalc">
+      <div class="phase-eyebrow">A discussion that led to a real code change</div>
+      <h2 class="phase-title">14. Reconsidering Native Swift, Recalculating RAM Thresholds</h2>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Weighed native Swift + vendored llama.cpp against the current stack</h3>
+        <p>With the original Swift-avoidance constraint set aside hypothetically, compared React&nbsp;Native against a full native-Swift rewrite on concrete axes: engine update velocity, debugging surface, binary size, and — raised by the user specifically — RAM usage. Concluded no alternative is outright better, since D02 (Android) is deferred, not rejected, and a rewrite would close that door permanently for a RAM saving that turned out to be marginal (see below). Logged as <strong>D24</strong> in the Decision Log.</p>
+      </div>
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">FINDING-01</span><h3 class="bug-title">D23's RAM thresholds were rough estimates, not calculations</h3><span class="pill pill-fixed">Resolved</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>The original <code>minRecommendedRamGiB</code> values (2/3/6&nbsp;GB) were reasonable-sounding guesses set before any real device-memory data existed.</dd>
+          <dt>Diagnosis</dt><dd>Worked out the actual formula — model file size + KV cache at each tier's <code>n_ctx</code> + native compute buffers + ~120MB RN/Hermes runtime overhead — using a real measured data point already sitting in this project's own test logs (a 258.5&nbsp;MiB compute buffer, observed loading the Fast&nbsp;&amp;&nbsp;Light model), extrapolated for the other two tiers. Also caught a structural gap: the RAM check compares against <em>total</em> device RAM, not the ~70% of it iOS actually lets one foreground app use before jetsam-killing it.</dd>
+          <dt>Fix</dt><dd>Updated <code>minRecommendedRamGiB</code> to 3/5/8&nbsp;GB in <code>modelCatalog.ts</code>, with the formula documented in a code comment. The Best Quality figure (8GB, not 6) is a substantive finding — it now cautions on nearly every current iPhone — left as-is until the Balanced and Best Quality tiers get real on-device testing, rather than further speculative refinement.</dd>
+        </dl>
+      </div>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Checked whether native Swift would have helped</h3>
+        <p>It wouldn't, meaningfully: model weights, KV cache, and compute buffers are all produced by <code>llama.cpp</code> itself regardless of which language calls into it. The only RN-specific cost is the ~120MB runtime overhead — 9% of Fast&nbsp;&amp;&nbsp;Light's budget, but only 2.3% of Best Quality's, exactly where the RAM crunch actually is. A second independent data point (alongside inference speed) that the framework choice isn't the lever that matters for this app's resource constraints — the model tier is.</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -597,7 +633,7 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>Physical iPhone testing (Simulator-only so far — RAM checks and Metal acceleration will behave differently on real hardware), the Balanced and Best Quality tiers haven't been download-tested, and the v1.1 summarization fast-follow (D13 in the Decision Log) hasn't been started.</p>
+        <p>Physical iPhone testing (Simulator-only so far — RAM checks and Metal acceleration will behave differently on real hardware, and D23's recalculated thresholds are unverified against a real device). The Balanced and Best Quality tiers haven't been download-tested, so their RAM/compute-buffer figures are extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. The Best Quality tier's revised ~8GB RAM threshold — which now cautions on nearly every current iPhone — is deliberately left as-is until real on-device testing gives a reason to revisit it.</p>
       </div>
     </section>
 
