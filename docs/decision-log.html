@@ -357,8 +357,8 @@
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>23</strong> decisions logged<br>
-      <strong>20</strong> decided · <strong>3</strong> deferred<br>
+      <strong>24</strong> decisions logged<br>
+      <strong>21</strong> decided · <strong>3</strong> deferred<br>
       Through Sep&nbsp;12, 2026
     </div>
   </nav>
@@ -405,6 +405,12 @@
       <article class="decision" data-status="decided">
         <div class="decision-head"><span class="d-id">D05</span><h3 class="d-title">GGUF as the model file format</h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">Native weight format for llama.cpp, and the format nearly every mobile-sized instruct model ships in — a direct consequence of D04, not a separate fork in the road.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D24</span><h3 class="d-title">Stayed on React Native rather than rewriting to native Swift</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Revisited after the React Native vs. native Swift tradeoffs were discussed in depth, with the original Swift-avoidance constraint set aside for the sake of argument. Native Swift + a vendored <code>llama.cpp</code> would win on a few concrete axes — full control over the engine version, no JS↔native bridge layer (which is exactly where the <code>react-native-fs</code> bug lived), tighter platform integration. But D02 (Android) is recorded as <em>deferred, not rejected</em> — a door deliberately left open — and native Swift closes it completely: a second platform would mean a full rewrite with zero shared code. With no clear signal that Android is actually off the table, and a fully working, twice-verified React Native app already in hand, rewriting would mean paying a real cost to trade away optionality that's currently free to keep.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Native Swift + vendored llama.cpp — genuinely stronger on engine control and bug surface, but only worth it if iOS-only becomes a firm commitment, which it isn't yet</p>
       </article>
     </section>
 
