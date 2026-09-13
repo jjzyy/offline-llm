@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sudo xcode-select -s /Applications/Xcode.app/Contents/Developer)",
+      "Bash(xcode-select -p)",
+      "Bash(xcodebuild -checkFirstLaunchStatus)",
+      "Bash(echo \"exit: $?\")",
+      "Bash(sudo -n xcodebuild -license accept)",
+      "Bash(brew install *)",
+      "Bash(pod --version)",
+      "Bash(watchman --version)",
+      "Bash(xcrun simctl *)",
+      "Bash(echo \"license check exit: $?\")",
+      "Bash(xcodebuild -downloadPlatform iOS)",
+      "Bash(mkdir -p \"/Users/jasonyang/Desktop/projects/offline llm/docs\")",
+      "Bash(cp \"/private/tmp/claude-501/-Users-jasonyang-Desktop-projects-offline-llm/592506c7-3e1c-4db7-8be8-8f0af98634a1/scratchpad/decision-log.html\" \"/Users/jasonyang/Desktop/projects/offline llm/docs/decision-log.html\")",
+      "Bash(cd \"/Users/jasonyang/Desktop/projects\" && ls -la | grep -i offline; mv \"offline llm\" \"offline-llm\" && ls -la | grep -i offline)",
+      "Bash(npx --yes @react-native-community/cli init --help)"
+    ]
+  }
+}

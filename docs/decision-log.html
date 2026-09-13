@@ -1,0 +1,591 @@
+<title>Offline LLM Decision Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --paper:#F3F4F7;
+    --paper-raised:#E7E9EE;
+    --paper-line:#D7DAE1;
+    --ink:#1B1E27;
+    --ink-soft:#565B6B;
+    --ink-faint:#8A8FA0;
+    --accent:#B06B18;
+    --accent-ink:#8A5310;
+    --accent-soft:rgba(176,107,24,0.12);
+    --status-decided:#3F7D5C;
+    --status-decided-bg:rgba(63,125,92,0.12);
+    --status-deferred:#6B6F80;
+    --status-deferred-bg:rgba(107,111,128,0.14);
+    --shadow:rgba(27,30,39,0.07);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --paper:#15171E;
+      --paper-raised:#1D2028;
+      --paper-line:#2B2F3A;
+      --ink:#E7E8ED;
+      --ink-soft:#A7ABBA;
+      --ink-faint:#6E7284;
+      --accent:#E0983F;
+      --accent-ink:#F2B26A;
+      --accent-soft:rgba(224,152,63,0.14);
+      --status-decided:#72C29A;
+      --status-decided-bg:rgba(114,194,154,0.14);
+      --status-deferred:#9298AC;
+      --status-deferred-bg:rgba(146,152,172,0.16);
+      --shadow:rgba(0,0,0,0.4);
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#15171E;
+    --paper-raised:#1D2028;
+    --paper-line:#2B2F3A;
+    --ink:#E7E8ED;
+    --ink-soft:#A7ABBA;
+    --ink-faint:#6E7284;
+    --accent:#E0983F;
+    --accent-ink:#F2B26A;
+    --accent-soft:rgba(224,152,63,0.14);
+    --status-decided:#72C29A;
+    --status-decided-bg:rgba(114,194,154,0.14);
+    --status-deferred:#9298AC;
+    --status-deferred-bg:rgba(146,152,172,0.16);
+    --shadow:rgba(0,0,0,0.4);
+  }
+
+  *{box-sizing:border-box;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Source Serif 4', Georgia, 'Times New Roman', serif;
+    line-height:1.55;
+  }
+  h1,h2,h3,.mono-label,.eyebrow,.d-title,.panel-title,.pill,.tag{
+    font-family:'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    text-wrap:balance;
+  }
+  code, .mono, .d-id, .d-alt, .term, table td, table th, .tag{
+    font-family:'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+  }
+
+  .shell{
+    display:grid;
+    grid-template-columns:250px minmax(0,1fr);
+    max-width:1180px;
+    margin:0 auto;
+  }
+
+  /* ---- Rail ---- */
+  .rail{
+    position:sticky;
+    top:0;
+    align-self:start;
+    height:100vh;
+    overflow-y:auto;
+    padding:2.4rem 1.4rem 2rem 1.6rem;
+    border-right:1px solid var(--paper-line);
+  }
+  .rail-brand{
+    font-size:0.72rem;
+    letter-spacing:0.09em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    margin-bottom:0.3rem;
+  }
+  .rail-title{
+    font-size:1.05rem;
+    font-weight:700;
+    margin:0 0 1.6rem;
+    line-height:1.3;
+  }
+  .rail nav{display:flex; flex-direction:column; gap:0.15rem;}
+  .rail nav a{
+    display:block;
+    padding:0.4rem 0.6rem;
+    border-radius:6px;
+    color:var(--ink-soft);
+    text-decoration:none;
+    font-size:0.86rem;
+    font-weight:600;
+    letter-spacing:0.01em;
+  }
+  .rail nav a:hover{background:var(--paper-raised); color:var(--ink);}
+  .rail-meta{
+    margin-top:1.8rem;
+    padding-top:1.2rem;
+    border-top:1px solid var(--paper-line);
+    font-size:0.72rem;
+    color:var(--ink-faint);
+    line-height:1.7;
+  }
+  .rail-meta strong{color:var(--ink-soft); font-weight:600;}
+
+  /* ---- Content ---- */
+  .content{padding:2.6rem 3.2rem 6rem; min-width:0;}
+  .doc-head{max-width:640px; margin-bottom:1.6rem;}
+  .doc-eyebrow{
+    font-size:0.74rem;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:var(--accent-ink);
+    font-weight:600;
+    margin-bottom:0.7rem;
+  }
+  h1.doc-title{
+    font-size:2.15rem;
+    font-weight:700;
+    margin:0 0 0.7rem;
+    line-height:1.15;
+  }
+  .doc-sub{
+    color:var(--ink-soft);
+    font-size:1.05rem;
+    max-width:56ch;
+    margin:0;
+  }
+
+  .origin{
+    max-width:640px;
+    margin:1.8rem 0 3rem;
+    padding:1.1rem 1.3rem;
+    border-left:3px solid var(--accent);
+    background:var(--accent-soft);
+    border-radius:0 8px 8px 0;
+    font-size:0.96rem;
+    color:var(--ink);
+  }
+  .origin strong{font-family:'Archivo',sans-serif; font-weight:600;}
+
+  section.group{max-width:680px; margin-bottom:3.4rem; scroll-margin-top:1.5rem;}
+  .eyebrow{
+    font-size:0.72rem;
+    letter-spacing:0.09em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    font-weight:600;
+    margin-bottom:0.4rem;
+  }
+  h2.group-title{
+    font-size:1.35rem;
+    font-weight:700;
+    margin:0 0 0.5rem;
+  }
+  .group-intro{
+    color:var(--ink-soft);
+    font-size:0.95rem;
+    margin:0 0 1.4rem;
+    max-width:60ch;
+  }
+
+  .decision{
+    padding:0.95rem 0 0.95rem 1rem;
+    border-left:3px solid var(--paper-line);
+    margin-bottom:0.65rem;
+  }
+  .decision[data-status="deferred"]{border-left-color:var(--status-deferred);}
+  .decision[data-status="decided"]{border-left-color:var(--status-decided);}
+  .decision-head{
+    display:flex;
+    align-items:baseline;
+    flex-wrap:wrap;
+    gap:0.55rem;
+    margin-bottom:0.3rem;
+  }
+  .d-id{font-size:0.78rem; color:var(--accent-ink); font-weight:500;}
+  .d-title{font-size:1.02rem; font-weight:600; margin:0; flex:1 1 auto; min-width:220px;}
+  .pill{
+    font-size:0.66rem;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    font-weight:600;
+    padding:0.2rem 0.55rem;
+    border-radius:99px;
+    white-space:nowrap;
+  }
+  .pill-decided{color:var(--status-decided); background:var(--status-decided-bg);}
+  .pill-deferred{color:var(--status-deferred); background:var(--status-deferred-bg);}
+  .d-rationale{margin:0 0 0.35rem; font-size:0.95rem; color:var(--ink);}
+  .d-alt{margin:0; font-size:0.78rem; color:var(--ink-faint);}
+  .d-alt .alt-label{
+    font-family:'Archivo',sans-serif;
+    text-transform:uppercase;
+    letter-spacing:0.06em;
+    font-size:0.66rem;
+    color:var(--ink-faint);
+    margin-right:0.4rem;
+  }
+
+  /* ---- Setup log ---- */
+  .termlog{
+    background:var(--paper-raised);
+    border:1px solid var(--paper-line);
+    border-radius:10px;
+    padding:1.1rem 1.3rem;
+    font-size:0.85rem;
+    max-width:680px;
+  }
+  .termlog .line{display:flex; gap:0.6rem; padding:0.22rem 0; align-items:baseline;}
+  .termlog .ok{color:var(--status-decided); flex:0 0 auto;}
+  .termlog .open{color:var(--accent-ink); flex:0 0 auto;}
+  .termlog .cmd{color:var(--ink-soft);}
+  .termlog .res{color:var(--ink-faint); margin-left:0.35rem;}
+
+  /* ---- Table ---- */
+  table.models{
+    border-collapse:collapse;
+    width:100%;
+    max-width:680px;
+    font-size:0.88rem;
+  }
+  table.models th{
+    text-align:left;
+    font-family:'Archivo',sans-serif;
+    font-size:0.7rem;
+    letter-spacing:0.07em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    font-weight:600;
+    padding:0 0.8rem 0.6rem 0;
+    border-bottom:1px solid var(--paper-line);
+  }
+  table.models td{
+    padding:0.8rem 0.8rem 0.8rem 0;
+    border-bottom:1px solid var(--paper-line);
+    vertical-align:top;
+    color:var(--ink);
+    font-family:'Source Serif 4', serif;
+  }
+  table.models td.task{font-weight:600; font-family:'Archivo',sans-serif; font-size:0.86rem;}
+  table.models td.model{color:var(--accent-ink); white-space:nowrap;}
+  .tablewrap{overflow-x:auto; max-width:680px;}
+
+  /* ---- Desk grid ---- */
+  .desk-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:0.8rem;
+    max-width:680px;
+  }
+  .panel{
+    background:var(--paper-raised);
+    border:1px solid var(--paper-line);
+    border-radius:10px;
+    padding:0.85rem 1rem 1rem;
+  }
+  .panel.wide{grid-column:1 / -1;}
+  .panel.rare{
+    background:transparent;
+    border-style:dashed;
+  }
+  .panel-chrome{display:flex; gap:0.28rem; margin-bottom:0.55rem;}
+  .panel-chrome span{
+    width:6px; height:6px; border-radius:50%;
+    background:var(--ink-faint);
+  }
+  .panel-chrome span:nth-child(1){opacity:0.75;}
+  .panel-chrome span:nth-child(2){opacity:0.5;}
+  .panel-chrome span:nth-child(3){opacity:0.3;}
+  .panel-title{font-size:0.88rem; font-weight:600; margin:0 0 0.3rem;}
+  .panel-desc{font-size:0.82rem; color:var(--ink-soft); margin:0 0 0.6rem; line-height:1.45;}
+  .tag{
+    font-size:0.63rem;
+    letter-spacing:0.05em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+    background:var(--paper);
+    border:1px solid var(--paper-line);
+    padding:0.15rem 0.45rem;
+    border-radius:5px;
+  }
+
+  footer.doc-footer{
+    max-width:680px;
+    margin-top:3.5rem;
+    padding-top:1.4rem;
+    border-top:1px solid var(--paper-line);
+    font-size:0.8rem;
+    color:var(--ink-faint);
+  }
+
+  @media (max-width:860px){
+    .shell{display:block;}
+    .rail{
+      position:static;
+      height:auto;
+      border-right:none;
+      border-bottom:1px solid var(--paper-line);
+      padding:1.4rem 1.2rem;
+    }
+    .rail nav{flex-direction:row; flex-wrap:wrap;}
+    .rail-meta{display:none;}
+    .content{padding:2rem 1.2rem 4rem;}
+    .desk-grid{grid-template-columns:1fr;}
+    .panel.wide{grid-column:auto;}
+  }
+</style>
+
+<div class="shell">
+  <nav class="rail">
+    <div class="rail-brand">📴 Offline LLM</div>
+    <div class="rail-title">Decision Log</div>
+    <nav>
+      <a href="#platform">Platform &amp; Language</a>
+      <a href="#models">Model Strategy</a>
+      <a href="#context">Context Window</a>
+      <a href="#storage">History &amp; Storage</a>
+      <a href="#structure">App Structure</a>
+      <a href="#devenv">Dev Environment</a>
+      <a href="#setup-log">Setup Log</a>
+      <a href="#model-guide">Claude Model Guide</a>
+      <a href="#workspace">Workspace Setup</a>
+    </nav>
+    <div class="rail-meta">
+      <strong>21</strong> decisions logged<br>
+      <strong>18</strong> decided · <strong>3</strong> deferred<br>
+      Through Sep&nbsp;12, 2026
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="doc-head">
+      <div class="doc-eyebrow">Engineering record</div>
+      <h1 class="doc-title">Offline LLM Decision Log</h1>
+      <p class="doc-sub">Every technical call behind the on-device iOS chat app, in the order it actually got settled — including the small ones nobody asked about out loud.</p>
+    </header>
+
+    <div class="origin">
+      <strong>Why this app exists:</strong> the idea came out of traveling in Japan — frequent connectivity gaps, and constant questions about language and culture in the moment they came up. Scope stayed general open-ended chat, not a dedicated phrasebook or translation tool — but that origin directly shaped two later calls: offering a real choice between model sizes, and treating the context-window failure mode as a first-class problem rather than an afterthought.
+    </div>
+
+    <section class="group" id="platform">
+      <div class="eyebrow">Settled first, before any code existed</div>
+      <h2 class="group-title">Platform &amp; Language</h2>
+      <p class="group-intro">The foundational stack — what the app runs on and what it's written in.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D01</span><h3 class="d-title">Native mobile app, not desktop / CLI / web</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The core use case is asking a question mid-walk in a foreign city with no signal — that only works if the app lives in a pocket. A desktop, CLI, or local-web version needs a laptop nearby, which defeats the point.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Desktop app · CLI tool · local web app</p>
+      </article>
+
+      <article class="decision" data-status="deferred">
+        <div class="decision-head"><span class="d-id">D02</span><h3 class="d-title">iOS only, not iOS + Android</h3><span class="pill pill-deferred">Deferred</span></div>
+        <p class="d-rationale">Narrows the native build/maintenance surface to one platform for a solo v1, and matches the one device that actually needs to run it right now. The React Native codebase isn't iOS-locked, so Android stays open to revisit later — not rejected, just not v1.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D03</span><h3 class="d-title">React Native (TypeScript) over Swift/UIKit or Flutter</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Directly answers a stated concern about sinking learning time into Swift, a language of uncertain future use. Every line of app logic — chat UI, model management, storage — stays in TypeScript; the only Swift/Obj-C in the project is RN-generated boilerplate that never needs touching.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Flutter — passed over because its llama.cpp bindings are less mature than React Native's <code>llama.rn</code></p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D04</span><h3 class="d-title">llama.cpp via <code>llama.rn</code>, not MLC-LLM</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale"><code>llama.rn</code> is actively maintained, wraps the full GGUF model catalog on Hugging Face, and gets Metal acceleration on iOS for free.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>MLC-LLM — faster in principle, but a smaller model catalog and heavier build pipeline weren't worth it for v1</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D05</span><h3 class="d-title">GGUF as the model file format</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Native weight format for llama.cpp, and the format nearly every mobile-sized instruct model ships in — a direct consequence of D04, not a separate fork in the road.</p>
+      </article>
+    </section>
+
+    <section class="group" id="models">
+      <div class="eyebrow">Revisited after the Japan-trip context came up</div>
+      <h2 class="group-title">Model Strategy</h2>
+      <p class="group-intro">What model(s) actually run on the phone, and how they get there.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D06</span><h3 class="d-title">Three curated quality tiers, not one default model</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The tradeoff between a small model's weak nuance/reasoning and a phone's limited RAM and battery has no single right answer — it surfaced directly while discussing what an on-device model would miss versus a full-size LLM (cultural nuance, keigo, idioms). <strong>Fast&nbsp;&amp;&nbsp;Light</strong> (~1–2B), <strong>Balanced</strong> (~3–4B), and <strong>Best&nbsp;Quality</strong> (~7–8B) — all Q4-quantized — let the person choose the tradeoff instead of inheriting one.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Shipping one default model — rejected once the quality-vs-resources tradeoff was made explicit</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D07</span><h3 class="d-title">Models download at runtime, never bundled in the binary</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">GGUF weights run from several hundred MB to a few GB — far past what an App Store binary should carry. <code>react-native-fs</code> handles the download into the app's document directory instead.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D08</span><h3 class="d-title">Support importing a custom GGUF by URL</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The curated catalog can't anticipate every model someone might want later; a URL-import option keeps the app open-ended rather than locked to three choices.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D09</span><h3 class="d-title">Zero network calls except the explicit model download</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">This is the whole premise of the app: it has to work with zero connectivity, the exact situation that motivated building it. Networking is scoped to nothing beyond the one action — fetching a model file — that unavoidably needs it.</p>
+      </article>
+    </section>
+
+    <section class="group" id="context">
+      <div class="eyebrow">Revisited after the Japan-trip context came up</div>
+      <h2 class="group-title">Context Window Management</h2>
+      <p class="group-intro">The specific bug that gave a prior version of this idea poor reviews — treated as a first-class design problem, not a bug fix.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D10</span><h3 class="d-title">Prune oldest complete messages on overflow — never mid-message</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Root cause of the prior app's "forgets / hallucinates" complaints: the context window filled up, and a naive fix chopped text off mid-message, corrupting the prompt. The model wasn't getting dumber — it was being fed garbage. Pruning only at complete message boundaries removes that failure mode entirely.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D11</span><h3 class="d-title">Size <span class="term">n_ctx</span> per model tier, not one fixed value</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">KV-cache memory cost per token of context scales with model size, so a smaller model can afford a larger context window on the same RAM budget. Best Quality gets a smaller default <span class="term">n_ctx</span> than Fast&nbsp;&amp;&nbsp;Light or Balanced for exactly that reason.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D12</span><h3 class="d-title">Visible context-usage indicator + an in-chat pruning divider</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Turns "the bot mysteriously forgot what I said" — the actual complaint about the prior app — into something visible ahead of time: a live usage bar/token count, and a divider in the chat log itself the moment older turns actually drop out of the prompt.</p>
+      </article>
+
+      <article class="decision" data-status="deferred">
+        <div class="decision-head"><span class="d-id">D13</span><h3 class="d-title">Pre-prune summarization deferred to a v1.1 fast-follow</h3><span class="pill pill-deferred">Deferred</span></div>
+        <p class="d-rationale">Summarizing pruned history before dropping it would preserve more long-conversation continuity, but adds a real inference pass competing for phone compute mid-chat, plus a subtler risk: a bad summary from a small model quietly baking a wrong "memory" into the conversation — harder to notice than an honest gap. Ship the plain sliding window first and prove it out; summarization fits best on the Best Quality tier anyway, since it's both under the most context pressure and capable enough to summarize well.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Shipping summarization in v1 — the first instinct, set aside in favor of proving the simpler fix works</p>
+      </article>
+    </section>
+
+    <section class="group" id="storage">
+      <div class="eyebrow">Added in the final scoping pass</div>
+      <h2 class="group-title">Conversation History &amp; Storage</h2>
+      <p class="group-intro">How past conversations are kept, and what happens as they pile up over months of use.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D14</span><h3 class="d-title">Multiple saved conversations, not one continuous log</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Matches how the app actually gets used — many separate conversations over a trip, not one endless thread — and sidesteps the performance ceiling a single giant log would eventually hit.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>One continuous chat log — simpler, but would need an eventual trim/archive scheme; superseded once multi-conversation was chosen</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D15</span><h3 class="d-title">SQLite (<code>react-native-sqlite-storage</code>), not AsyncStorage</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">AsyncStorage reads and writes its value as one whole blob; re-serializing an entire growing chat history on every message eventually shows up as UI hitching — not a storage-capacity problem, since plain-text chat history is only ever a few MB even after years of use. SQLite's indexed, paginated queries avoid that ceiling from the start.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>AsyncStorage — the original plan, revised once the long-term growth pattern was thought through</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D16</span><h3 class="d-title">Paginated message loading in Chat</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Direct consequence of moving to SQLite: load the most recent messages first, fetch older ones lazily as the person scrolls up, so a conversation's age never affects how responsive the screen feels.</p>
+      </article>
+    </section>
+
+    <section class="group" id="structure">
+      <div class="eyebrow">Baseline architecture, set with the first plan</div>
+      <h2 class="group-title">App Structure &amp; Navigation</h2>
+      <p class="group-intro">The screens the app has, and how the code is organized underneath them.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D17</span><h3 class="d-title">Three-screen stack: Conversations · Chat · Model Manager</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">A standard, well-supported React Navigation (native-stack) pattern that maps one-to-one onto the app's three surfaces: browse past conversations, chat, manage models.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D18</span><h3 class="d-title"><code>screens/</code> · <code>services/</code> · <code>components/</code> · <code>navigation/</code></h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Conventional RN separation of concerns — <code>services/</code> (model downloads, SQLite, the llama.rn wrapper, context pruning) stays independent of <code>screens/</code> and <code>components/</code>, so the logic most worth getting right isn't entangled with presentation.</p>
+      </article>
+    </section>
+
+    <section class="group" id="devenv">
+      <div class="eyebrow">Established while scaffolding the toolchain</div>
+      <h2 class="group-title">Dev Environment &amp; Build Target</h2>
+      <p class="group-intro">What the machine needs before a single screen gets built.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D19</span><h3 class="d-title">iOS deployment target 13.0+</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Not really a choice — it's the minimum iOS version <code>llama.rn</code> requires to build at all.</p>
+      </article>
+
+      <article class="decision" data-status="deferred">
+        <div class="decision-head"><span class="d-id">D20</span><h3 class="d-title">Build against the Simulator; physical-device testing deferred</h3><span class="pill pill-deferred">Deferred</span></div>
+        <p class="d-rationale">No physical iPhone attached to this dev environment, and the Simulator is sufficient to validate UI and app logic. One caveat worth remembering: the Simulator doesn't replicate Metal GPU acceleration the same way real hardware does, so the Best Quality tier's real-world speed should be judged on an actual iPhone once one's available.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Waiting for a physical device before writing any code — rejected, since it would block all iteration until then</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D21</span><h3 class="d-title">Full Xcode + CocoaPods + watchman, before scaffolding</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale"><code>llama.rn</code> and React Native's iOS build both need the full iOS SDK and Simulator, which Xcode's Command-Line-Tools-only mode doesn't include; CocoaPods handles native dependency linking. Watchman is recommended, not required — it speeds up Metro's file watching.</p>
+      </article>
+    </section>
+
+    <section class="group" id="setup-log">
+      <div class="eyebrow">What's actually been done, not just decided</div>
+      <h2 class="group-title">Environment Setup Log</h2>
+      <p class="group-intro">The toolchain state on this machine as of this log, for reference before scaffolding begins.</p>
+      <div class="termlog">
+        <div class="line"><span class="ok">✓</span><span class="cmd">xcode-select -s /Applications/Xcode.app/Contents/Developer</span></div>
+        <div class="line"><span class="ok">✓</span><span class="cmd">sudo xcodebuild -license accept</span></div>
+        <div class="line"><span class="ok">✓</span><span class="cmd">brew install cocoapods watchman</span><span class="res">— pod 1.17.0, watchman 2026.07.27.00</span></div>
+        <div class="line"><span class="ok">✓</span><span class="cmd">xcodebuild -downloadPlatform iOS</span><span class="res">— iOS 26.5 Simulator (23F77)</span></div>
+        <div class="line"><span class="ok">✓</span><span class="cmd">xcrun simctl create "iPhone 16 Pro (OfflineLLM)"</span></div>
+        <div class="line"><span class="open">→</span><span class="cmd">git init</span><span class="res">— not yet a git repo; worth doing before scaffolding starts</span></div>
+      </div>
+    </section>
+
+    <section class="group" id="model-guide">
+      <div class="eyebrow">Not a project decision — a working guide</div>
+      <h2 class="group-title">Claude Model Guide</h2>
+      <p class="group-intro">Which Claude model fits which kind of work on this project.</p>
+      <div class="tablewrap">
+        <table class="models">
+          <thead><tr><th>Task</th><th>Model</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td class="task">Architecture &amp; tradeoff calls<br>(the decisions in this log)</td><td class="model">Opus&nbsp;5</td><td>Deepest reasoning chains — worth the cost when a call is expensive to reverse later.</td></tr>
+            <tr><td class="task">Day-to-day feature code<br>(screens, SQLite queries, catalog data)</td><td class="model">Sonnet&nbsp;5</td><td>Strong code quality at speed/cost that holds up across a whole build session — what's driven this project so far.</td></tr>
+            <tr><td class="task">Debugging native/build failures<br>(CocoaPods, signing, llama.rn linking)</td><td class="model">Opus&nbsp;5</td><td>Unfamiliar native stack traces reward deeper reasoning over raw speed.</td></tr>
+            <tr><td class="task">Small, low-ambiguity edits<br>(styling, renames, boilerplate)</td><td class="model">Haiku&nbsp;4.5</td><td>Fast and cheap — saves Sonnet/Opus budget for the harder calls.</td></tr>
+            <tr><td class="task">Rapid UI iteration<br>(tight look-and-adjust loops in the Simulator)</td><td class="model">Sonnet&nbsp;5 <span class="term">(Fast&nbsp;mode)</span></td><td>Near-Opus quality without slowing down a fast feedback loop.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="group" id="workspace">
+      <div class="eyebrow">Not a project decision — a working setup</div>
+      <h2 class="group-title">Suggested Workspace</h2>
+      <p class="group-intro">A layout that keeps the "big planning conversation" separate from "fast iteration loop" — the same split this build has been using.</p>
+
+      <div class="desk-grid">
+        <div class="panel wide">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">Editor — VS Code</div>
+          <p class="panel-desc">Project open at the repo root, Claude Code docked alongside for inline, context-aware questions about the exact file on screen.</p>
+          <span class="tag">Always open</span>
+        </div>
+        <div class="panel">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">iOS Simulator</div>
+          <p class="panel-desc">iPhone 16 Pro, pinned and visible — the fastest way to say "this bubble's misaligned" while iterating.</p>
+          <span class="tag">Always open</span>
+        </div>
+        <div class="panel">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">Claude Code — driver session</div>
+          <p class="panel-desc">A separate terminal/Desktop window for the bigger asks: planning, multi-step builds, long commands like <code>pod install</code>.</p>
+          <span class="tag">Always open</span>
+        </div>
+        <div class="panel">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">Metro bundler log</div>
+          <p class="panel-desc">Terminal tab tailing the RN dev server — where runtime JS errors and <code>console.log</code> actually surface.</p>
+          <span class="tag">Always open</span>
+        </div>
+        <div class="panel">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">Browser reference tabs</div>
+          <p class="panel-desc">Hugging Face model pages (verifying GGUF links), the llama.rn repo, React Navigation docs.</p>
+          <span class="tag">As needed</span>
+        </div>
+        <div class="panel wide rare">
+          <div class="panel-chrome"><span></span><span></span><span></span></div>
+          <div class="panel-title">Xcode</div>
+          <p class="panel-desc">Opened only when something breaks below the JS layer — signing, pod install failures, native crashes. Not part of the daily loop.</p>
+          <span class="tag">Rare</span>
+        </div>
+      </div>
+    </section>
+
+    <footer class="doc-footer">
+      Offline LLM Decision Log · reflects the plan and setup state as of Sep 12, 2026 · living document, update as calls change.
+    </footer>
+  </main>
+</div>
