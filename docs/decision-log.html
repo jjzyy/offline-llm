@@ -348,18 +348,20 @@
       <a href="#platform">Platform &amp; Language</a>
       <a href="#models">Model Strategy</a>
       <a href="#context">Context Window</a>
+      <a href="#chatux">Chat Experience</a>
       <a href="#storage">History &amp; Storage</a>
       <a href="#structure">App Structure</a>
       <a href="#devenv">Dev Environment</a>
       <a href="#setup-log">Setup Log</a>
+      <a href="#positioning">Positioning &amp; Privacy</a>
       <a href="#research">Competitive Research</a>
       <a href="#model-guide">Claude Model Guide</a>
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>24</strong> decisions logged<br>
-      <strong>21</strong> decided · <strong>3</strong> deferred<br>
-      Through Sep&nbsp;12, 2026
+      <strong>31</strong> decisions logged<br>
+      <strong>28</strong> decided · <strong>3</strong> deferred<br>
+      Through Sep&nbsp;13, 2026
     </div>
   </nav>
 
@@ -450,6 +452,23 @@
         <p class="d-rationale">Check device RAM and warn before letting someone pick the ~7-8B tier if it's likely to crash or thermal-throttle, rather than letting it fail silently later. Added after research found RAM-driven crashes are the single most repeated complaint category across every competitor studied.</p>
         <p class="d-rationale"><strong>Thresholds recalculated</strong> from the original rough estimates (2/3/6&nbsp;GB) to 3/5/8&nbsp;GB, using model size + KV cache at each tier's <span class="term">n_ctx</span> + native compute buffers (258.5&nbsp;MiB measured on Fast&nbsp;&amp;&nbsp;Light, extrapolated for the other two — not yet measured directly) + ~120MB RN runtime overhead, divided by ~0.70 for iOS's practical per-app memory ceiling versus total device RAM. The Best Quality number is the substantive finding: ~8GB, not 6 — it now cautions on nearly every current iPhone except the newest largest-RAM models, since the old threshold likely under-warned on exactly the tier where a crash is most likely.</p>
       </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D25</span><h3 class="d-title">One download at a time, queued, with an explicit cancel — not concurrent downloads</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Model files run up to ~4.7GB each; downloading more than one at once would split bandwidth and disk I/O between them for no real benefit, and made the progress UI ambiguous about which download a given percentage belonged to. A module-level queue (<code>downloadQueue.ts</code>, outside React state via <span class="term">useSyncExternalStore</span>) processes one at a time, shows the rest as "queued — up next," and gives each a real cancel button rather than only letting a whole app-close abandon it.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Concurrent downloads — dropped once it was clear the ambiguous multi-progress UI wasn't worth the marginal time saved on a phone's shared connection</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D26</span><h3 class="d-title">Foreground-only downloads — did not pursue true background-session survival</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Investigated setting <code>IOSBackgroundTask: true</code> so a download would keep going after the app is force-quit, but reading <code>react-native-blob-util</code>'s own native source found its background-session delegate (<code>URLSessionDidFinishEventsForBackgroundURLSession</code>) is an unfilled stub that never calls the completion handler iOS requires — and there's no <code>AppDelegate</code> hook to relaunch the app after a real termination either. A real fix means patching the library's native code, which is out of scope right now. What actually needed fixing — a download surviving in-app navigation away from Model Manager — was already solved by D25's queue living in module-level state, not React state, so this was reverted rather than shipping a flag that silently doesn't do what it implies.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span><code>IOSBackgroundTask: true</code> — enabled briefly, reverted once the native stub made clear it wouldn't deliver on force-quit survival</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D27</span><h3 class="d-title">Exclude downloaded model files from iCloud/iTunes backup</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Privacy-driven</span></div>
+        <p class="d-rationale">Model weights are large (up to ~4.7GB), free to re-download, and add nothing to a backup except size and time — excluded via <code>RNBlobUtil.ios.excludeFromBackupKey()</code>, applied both right after a fresh download and retroactively across <code>listInstalledModels()</code> so anything downloaded before this fix gets covered too. The conversation database needed no equivalent change: D15's <code>location: 'default'</code> SQLite setting already keeps it outside the backed-up Documents directory. Surfaced while reasoning through the app's privacy value proposition (see D31) — a small, concrete example of what "privacy-first" should mean in practice beyond just "no network calls."</p>
+      </article>
     </section>
 
     <section class="group" id="context">
@@ -476,6 +495,28 @@
         <div class="decision-head"><span class="d-id">D13</span><h3 class="d-title">Pre-prune summarization deferred to a v1.1 fast-follow</h3><span class="pill pill-deferred">Deferred</span></div>
         <p class="d-rationale">Summarizing pruned history before dropping it would preserve more long-conversation continuity, but adds a real inference pass competing for phone compute mid-chat, plus a subtler risk: a bad summary from a small model quietly baking a wrong "memory" into the conversation — harder to notice than an honest gap. Ship the plain sliding window first and prove it out; summarization fits best on the Best Quality tier anyway, since it's both under the most context pressure and capable enough to summarize well.</p>
         <p class="d-alt"><span class="alt-label">Considered</span>Shipping summarization in v1 — the first instinct, set aside in favor of proving the simpler fix works</p>
+      </article>
+    </section>
+
+    <section class="group" id="chatux">
+      <div class="eyebrow">Added after the first round of physical-device testing surfaced real bugs</div>
+      <h2 class="group-title">Chat Experience &amp; Output Quality</h2>
+      <p class="group-intro">What happened once actual conversations, on an actual phone, exposed problems no amount of Simulator testing had caught.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D28</span><h3 class="d-title">Shared <span class="term">RESPONSE_RESERVE_TOKENS</span> constant, visible truncation notice</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Real-device testing found responses silently stopping mid-sentence — traced to a hardcoded <span class="term">n_predict: 512</span> in the completion call that happened to coincidentally match an unrelated constant elsewhere in the prompt-budgeting code. Replaced both with one exported constant (<code>RESPONSE_RESERVE_TOKENS = 1024</code>) so there's a single source of truth, and added a visible "— response cut short, ask it to continue —" notice (driven by llama.rn's own <span class="term">stopped_limit</span> flag) so a truncated reply is legible as truncated rather than looking like a strangely short but complete answer. Same underlying philosophy as D12's context-pruning divider: make a silent boundary visible instead of fixing only the mechanism.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D29</span><h3 class="d-title">System prompt + lower temperature to reduce hallucination — framed as mitigation, not a fix</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Real-device testing on the Fast &amp; Light tier produced a clear hallucination (fabricating a person as an Atlassian founder) and an overconfident false claim (calling Atlassian open-source). Added a system prompt instructing the model to say "I'm not sure" rather than guess on names/dates/statistics, and lowered sampling temperature from llama.cpp's 0.8 default to 0.6. This is a small model's actual capability ceiling, not a solvable bug — the fix reduces confident fabrication, it doesn't eliminate it, and that limitation is called out in-app rather than implied to be fixed.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D30</span><h3 class="d-title">Persistent icon action row per bubble — not a long-press menu</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-confirmed</span></div>
+        <p class="d-rationale">Copy (every message), Regenerate (last assistant reply only), and Edit (user messages) ship as small always-visible icons below each bubble, matching how Claude's and ChatGPT's own mobile apps actually surface these actions — deliberately chosen over a long-press context menu, which is more common in general-purpose mobile UI but not what the two reference apps this project is explicitly modeling its flows on actually do. Multiple regenerated-response variants (swipeable alternate replies) was considered and explicitly scoped out for now.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Long-press action menu — the first instinct, corrected once actually checking what Claude/ChatGPT's mobile apps do</p>
       </article>
     </section>
 
@@ -552,6 +593,18 @@
         <div class="line"><span class="ok">✓</span><span class="cmd">xcrun simctl create "iPhone 16 Pro (OfflineLLM)"</span></div>
         <div class="line"><span class="open">→</span><span class="cmd">git init</span><span class="res">— not yet a git repo; worth doing before scaffolding starts</span></div>
       </div>
+    </section>
+
+    <section class="group" id="positioning">
+      <div class="eyebrow">Revisited once the initial "no connectivity" framing was questioned</div>
+      <h2 class="group-title">Product Positioning &amp; Privacy</h2>
+      <p class="group-intro">What this app is actually for, reconsidered after realizing offline access alone may not be the strongest reason it needs to exist.</p>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D31</span><h3 class="d-title">Reframed the core value proposition toward privacy, not just connectivity</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The project's origin story (a Japan trip with patchy connectivity) motivated the original framing, but major hosted assistants already work reasonably well through brief offline gaps via retry/queueing, and most users' actual day-to-day connectivity is good enough that "no internet needed" alone is a thin differentiator. Data privacy is the sturdier use case: nothing ever leaves the device, which is a stronger guarantee than any hosted provider's training opt-out, because opt-out still means the provider's servers see and temporarily process the raw conversation — this app has no server in the loop at all, in any capacity, ever. This reframing didn't change any shipped architecture (the app was already fully local), but it directly motivated D27 (excluding model files from iCloud backup) and two backlog items: a single "delete everything" reset action, and gating the app behind Face ID/passcode — both are the kind of control a privacy-motivated user specifically looks for and checks before trusting an app, not generic nice-to-haves.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Leaving the positioning as connectivity-first — reconsidered once it became clear that framing undersells the feature that's actually hardest for a hosted competitor to match</p>
+      </article>
     </section>
 
     <section class="group" id="research">
@@ -632,7 +685,7 @@
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Decision Log · reflects the plan and setup state as of Sep 12, 2026 · living document, update as calls change.
+      Offline LLM Decision Log · reflects the plan and setup state as of Sep 13, 2026 · living document, update as calls change.
     </footer>
   </main>
 </div>

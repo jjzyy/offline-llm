@@ -19,11 +19,12 @@ import {
   getConversation,
   getMessages,
   renameConversation,
+  updateMessageContent,
 } from '../services/conversationStore';
 import { listInstalledModels } from '../services/modelStore';
-import { loadModel, streamCompletion } from '../services/llama';
+import { loadModel, stopCompletion, streamCompletion } from '../services/llama';
 import { buildPromptMessages } from '../services/chatContext';
-import { ChatBubble, PruneDivider } from '../components/ChatBubble';
+import { ChatBubble, PruneDivider, TruncatedNotice } from '../components/ChatBubble';
 import { MessageInput } from '../components/MessageInput';
 import type { ChatMessage, Conversation, RootStackParamList } from '../types';
 
@@ -57,6 +58,11 @@ export function ChatScreen() {
   // pinpoint the exact message boundary across pagination pages — a fine
   // approximation given typical conversations fit in the first page or two.
   const [prunedCount, setPrunedCount] = useState(0);
+  // v1 simplification, same spirit as prunedCount above: transient
+  // screen-only state, not persisted per-message — clears the moment you
+  // send the next message rather than staying attached to that bubble
+  // forever.
+  const [lastTruncated, setLastTruncated] = useState(false);
 
   const listRef = useRef<FlatList>(null);
 
@@ -113,6 +119,16 @@ export function ChatScreen() {
     }
   }, [modelReady]);
 
+  // Fires after the list's actual layout catches up with new content (a
+  // growing streamed bubble, a newly-sent message) — unlike calling
+  // scrollToEnd() directly from the per-token callback, this doesn't race
+  // ahead of the real measured height, which was why the last line used to
+  // render flush against the bottom edge with no breathing room, looking
+  // half cut-off while text was still arriving.
+  const handleContentSizeChange = useCallback(() => {
+    listRef.current?.scrollToEnd({ animated: true });
+  }, []);
+
   const loadOlder = useCallback(async () => {
     if (loadingOlder || !hasMoreOlder || messages.length === 0) {
       return;
@@ -126,6 +142,17 @@ export function ChatScreen() {
     setHasMoreOlder(older.length === PAGE_SIZE);
     setLoadingOlder(false);
   }, [conversationId, hasMoreOlder, loadingOlder, messages]);
+
+  const runCompletion = useCallback(
+    async (historyForPrompt: ChatMessage[]): Promise<{ content: string; truncated: boolean }> => {
+      const built = await buildPromptMessages(historyForPrompt, contextSize);
+      setUsageFraction(built.usageFraction);
+      setPrunedCount(built.prunedCount);
+      const outcome = await streamCompletion(built.messages, partial => setStreamingText(partial));
+      return { content: outcome.content, truncated: outcome.truncated };
+    },
+    [contextSize],
+  );
 
   const handleSend = useCallback(
     async (text: string) => {
@@ -141,23 +168,14 @@ export function ChatScreen() {
 
       setIsSending(true);
       setStreamingText('');
+      setLastTruncated(false);
       try {
         const fullHistory = await getAllMessagesForPrompt(conversationId);
-        const built = await buildPromptMessages(fullHistory, contextSize);
-        setUsageFraction(built.usageFraction);
-        setPrunedCount(built.prunedCount);
+        const { content, truncated } = await runCompletion(fullHistory);
 
-        const outcome = await streamCompletion(built.messages, partial => {
-          setStreamingText(partial);
-          requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-        });
-
-        const assistantMessage = await appendMessage(
-          conversationId,
-          'assistant',
-          outcome.content,
-        );
+        const assistantMessage = await appendMessage(conversationId, 'assistant', content);
         setMessages(prev => [...prev, assistantMessage]);
+        setLastTruncated(truncated);
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
       } finally {
@@ -165,8 +183,44 @@ export function ChatScreen() {
         setIsSending(false);
       }
     },
-    [contextSize, conversation, conversationId, navigation],
+    [conversation, conversationId, navigation, runCompletion],
   );
+
+  const handleStop = useCallback(() => {
+    stopCompletion();
+  }, []);
+
+  const handleRegenerate = useCallback(async () => {
+    if (isSending || messages.length === 0) {
+      return;
+    }
+    const last = messages[messages.length - 1];
+    if (last.role !== 'assistant') {
+      return;
+    }
+
+    setMessages(prev => prev.slice(0, -1));
+    setIsSending(true);
+    setStreamingText('');
+    setLastTruncated(false);
+    try {
+      const fullHistory = await getAllMessagesForPrompt(conversationId);
+      // Regenerating means asking again without the old answer in the
+      // prompt — drop it, not just off-screen but out of what the model
+      // sees, or it would just be echoed back.
+      const historyWithoutLastReply = fullHistory.slice(0, -1);
+      const { content, truncated } = await runCompletion(historyWithoutLastReply);
+
+      await updateMessageContent(last.id, content);
+      setMessages(prev => [...prev, { ...last, content }]);
+      setLastTruncated(truncated);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+    } finally {
+      setStreamingText(null);
+      setIsSending(false);
+    }
+  }, [conversationId, isSending, messages, runCompletion]);
 
   if (loadError) {
     return (
@@ -207,7 +261,16 @@ export function ChatScreen() {
         ref={listRef}
         data={messages}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => <ChatBubble message={item} />}
+        renderItem={({ item, index }) => (
+          <ChatBubble
+            message={item}
+            isLastAssistantMessage={
+              !isSending && index === messages.length - 1 && item.role === 'assistant'
+            }
+            onRegenerate={handleRegenerate}
+          />
+        )}
+        onContentSizeChange={handleContentSizeChange}
         ListHeaderComponent={
           <>
             {loadingOlder ? (
@@ -231,12 +294,14 @@ export function ChatScreen() {
                 createdAt: Date.now(),
               }}
             />
+          ) : lastTruncated ? (
+            <TruncatedNotice />
           ) : undefined
         }
         contentContainerStyle={styles.listContent}
       />
 
-      <MessageInput onSend={handleSend} disabled={isSending} />
+      <MessageInput onSend={handleSend} onStop={handleStop} isGenerating={isSending} />
     </KeyboardAvoidingView>
   );
 }
@@ -273,7 +338,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   listContent: {
-    paddingVertical: 10,
+    paddingTop: 10,
+    paddingBottom: 28,
   },
   loadOlderSpinner: {
     marginVertical: 10,

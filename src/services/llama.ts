@@ -4,6 +4,16 @@ import type { RNLlamaOAICompatibleMessage, TokenData } from 'llama.rn';
 let currentContext: LlamaContext | null = null;
 let currentModelPath: string | null = null;
 
+// Shared with chatContext.ts: how many tokens of context budget a reply is
+// allowed. Previously this was hardcoded to 512 here while chatContext.ts
+// separately reserved its own 512 for the prompt budget — two magic numbers
+// that happened to match by coincidence, not by connection. A single source
+// of truth here means they can't drift apart again. Bumped from 512 to 1024
+// after a real device report of responses cutting off mid-sentence/mid-list
+// — 512 tokens (~380-400 words) is too tight for a detailed multi-item
+// response.
+export const RESPONSE_RESERVE_TOKENS = 1024;
+
 export function isModelLoaded(modelPath: string): boolean {
   return currentContext !== null && currentModelPath === modelPath;
 }
@@ -57,6 +67,9 @@ export type CompletionOutcome = {
   content: string;
   tokensEvaluated: number;
   contextFull: boolean;
+  // True when generation stopped because it hit n_predict, not because the
+  // model reached a natural end-of-response — the response was cut short.
+  truncated: boolean;
 };
 
 export async function streamCompletion(
@@ -71,7 +84,13 @@ export async function streamCompletion(
   const result = await currentContext.completion(
     {
       messages,
-      n_predict: 512,
+      n_predict: RESPONSE_RESERVE_TOKENS,
+      // Lower than llama.cpp's default (0.8) to make small-model factual
+      // answers less prone to confidently inventing specifics (names,
+      // dates, claims) it isn't actually sure of. This reduces, but can't
+      // eliminate, hallucination at this model size — see the system
+      // prompt in chatContext.ts for the other half of that mitigation.
+      temperature: 0.6,
     },
     (data: TokenData) => {
       accumulated += data.token;
@@ -85,6 +104,7 @@ export async function streamCompletion(
     // llama.cpp's own overflow signal — a backstop behind our own
     // sliding-window pruning (decision D10), not a replacement for it.
     contextFull: result.context_full,
+    truncated: Boolean(result.stopped_limit),
   };
 }
 

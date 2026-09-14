@@ -10,17 +10,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export function MessageInput({
   onSend,
-  disabled,
+  onStop,
+  isGenerating,
 }: {
   onSend: (text: string) => void;
-  disabled?: boolean;
+  onStop: () => void;
+  isGenerating: boolean;
 }) {
   const [text, setText] = useState('');
   const insets = useSafeAreaInsets();
 
   const handleSend = () => {
     const trimmed = text.trim();
-    if (!trimmed || disabled) {
+    if (!trimmed || isGenerating) {
       return;
     }
     onSend(trimmed);
@@ -36,15 +38,21 @@ export function MessageInput({
         placeholder="Message"
         placeholderTextColor="#9CA3AF"
         multiline
-        editable={!disabled}
+        editable={!isGenerating}
       />
-      <TouchableOpacity
-        style={[styles.sendButton, (disabled || !text.trim()) && styles.sendButtonDisabled]}
-        onPress={handleSend}
-        disabled={disabled || !text.trim()}
-      >
-        <Text style={styles.sendText}>Send</Text>
-      </TouchableOpacity>
+      {isGenerating ? (
+        <TouchableOpacity style={styles.stopButton} onPress={onStop}>
+          <View style={styles.stopSquare} />
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          style={[styles.sendButton, !text.trim() && styles.sendButtonDisabled]}
+          onPress={handleSend}
+          disabled={!text.trim()}
+        >
+          <Text style={styles.sendText}>Send</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -81,5 +89,20 @@ const styles = StyleSheet.create({
   sendText: {
     color: '#FFFFFF',
     fontWeight: '600',
+  },
+  stopButton: {
+    marginLeft: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#2F6FED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopSquare: {
+    width: 12,
+    height: 12,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
   },
 });

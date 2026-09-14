@@ -338,11 +338,13 @@
       <a href="#ram-recalc">14. Swift Reconsidered, RAM Recalculated</a>
       <a href="#testlog">Testing Summary</a>
       <a href="#physical-device">15. Physical iPhone Testing</a>
+      <a href="#feature-expansion">16. Real Bugs Fixed, Chat Features Shipped</a>
+      <a href="#privacy-reframe">17. Privacy Reframing</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>15</strong> phases logged<br>
-      <strong>10</strong> bugs found &amp; fixed<br>
+      <strong>17</strong> phases logged<br>
+      <strong>12</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
       Through Sep&nbsp;13, 2026
     </div>
@@ -641,6 +643,71 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="feature-expansion">
+      <div class="phase-eyebrow">User testing on a real phone turns up what the Simulator never did</div>
+      <h2 class="phase-title">16. Real Bugs Fixed, Chat Features Shipped</h2>
+      <p class="phase-intro">The user tested actual conversations on their own iPhone and found two real bugs — one clearly critical, one a model-capability limit — plus asked for the common chat features every mainstream assistant app already has. Fixed both bugs first, then built the feature list in the order agreed on.</p>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-11</span><h3 class="bug-title">Responses silently cut off mid-sentence</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: replies stopped mid-list, e.g. ending "...Microsoft Teams, Teams, and Microsoft 365.\n\n2. **" with no indication anything was cut short — looked like the model just trailed off.</dd>
+          <dt>Diagnosis</dt><dd><code>llama.ts</code> had <code>n_predict: 512</code> hardcoded in the completion call — a leftover value that happened to coincidentally match an unrelated constant in <code>chatContext.ts</code>'s prompt-budgeting code, making it easy to miss on review. Any reply needing more than 512 output tokens hit the cap and stopped with no signal to the user or the UI.</dd>
+          <dt>Fix</dt><dd>Introduced one exported constant, <code>RESPONSE_RESERVE_TOKENS = 1024</code>, as the single source of truth for both the completion call and the prompt budget. Added a <code>truncated</code> field to the completion result (from llama.rn's own <code>stopped_limit</code> flag) and a visible "— response cut short, ask it to continue —" notice in the chat UI when it fires. Logged as <strong>D28</strong>.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">FINDING-02</span><h3 class="bug-title">Fast &amp; Light tier hallucinated a person and an overconfident false claim</h3><span class="pill pill-fixed">Mitigated</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User asked the ~1B model about Atlassian; it invented "Jim Runyan" as a founder (self-corrected only after being challenged) and claimed Atlassian has "an open source approach" — both false, both stated with full confidence.</dd>
+          <dt>Diagnosis</dt><dd>Expected behavior for a model this small — not a bug in the app's code, a real capability ceiling of the Fast &amp; Light tier. No prompt engineering makes a ~1B model reliably factual; the realistic goal is reducing confident fabrication and making the limitation visible, not eliminating it.</dd>
+          <dt>Fix</dt><dd>Added a system prompt instructing the model to say "I'm not sure" rather than guess on names/dates/statistics, and lowered sampling temperature from llama.cpp's 0.8 default to 0.6. Logged as <strong>D29</strong>, explicitly framed as mitigation, not a fix — this stays a known, disclosed limitation of the smallest tier.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-12</span><h3 class="bug-title">Last line looked half cut-off while a reply was streaming</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: while a response streamed in, each new line appeared but the bottom half looked visually clipped rather than settling with normal breathing room.</dd>
+          <dt>Diagnosis</dt><dd>The chat list was calling <code>scrollToEnd()</code> from inside the per-token streaming callback via <code>requestAnimationFrame</code> — racing ahead of the FlatList's real, measured layout instead of waiting for it, so the scroll position was calculated against stale content height.</dd>
+          <dt>Fix</dt><dd>Replaced the per-token scroll calls with a single <code>onContentSizeChange</code> handler on the FlatList, which only fires once layout has actually caught up with new content. Also increased bottom content padding for breathing room below the last bubble.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Chat features shipped, in the agreed order</h3>
+        <p>Following the user's instruction to copy Claude's and ChatGPT's own mobile chat flows (closest to "feels like an LLM with internet access" without actually needing one): <strong>Copy</strong> (every message, via <code>@react-native-clipboard/clipboard</code>), <strong>Stop</strong> (wired the previously-unused <code>stopCompletion()</code> to a round Stop button replacing Send mid-generation), the scroll fix above, and <strong>Regenerate</strong> (last assistant reply only — removes it from state and history, re-runs the completion, replaces it in place). All four ship as a persistent icon row below each bubble rather than a long-press menu, matching what the reference apps actually do. Logged as <strong>D30</strong>. Temperature control, multiple regenerated-response variants, and message editing were discussed and deliberately deferred — the first two to a later pass, editing is next in the build queue.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Download queue rebuilt around explicit cancel</h3>
+        <p>Alongside the chat features, rebuilt model downloading around a module-level queue (<code>downloadQueue.ts</code>, read via <code>useSyncExternalStore</code> so it survives navigation without living in any one screen's React state): one download active at a time, the rest shown as "queued — up next," and a real Cancel button on the active download with a confirm prompt. <code>downloadModel()</code> now returns a cancellable handle (<code>{promise, cancel}</code>) instead of a bare promise, and a dedicated <code>DownloadCancelledError</code> distinguishes a deliberate cancel from a real network failure so the UI doesn't show an error alert for something the user asked for. Logged as <strong>D25</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Background-session survival investigated, then reverted</h3>
+        <p>Briefly set <code>IOSBackgroundTask: true</code> aiming to make downloads survive a force-quit, per the user's request. Reading <code>react-native-blob-util</code>'s native source showed its background-session delegate never calls the completion handler iOS requires, and there's no <code>AppDelegate</code> hook to relaunch the app after real termination — true survival isn't achievable without patching the library itself. Reported this honestly rather than shipping a flag that implies it works; the user agreed to drop it, since the download queue above already fixed the behavior that actually mattered (surviving in-app navigation). Reverted. Logged as <strong>D26</strong>.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="privacy-reframe">
+      <div class="phase-eyebrow">A research question that changed how the app's value is understood, not its architecture</div>
+      <h2 class="phase-title">17. Privacy Reframing and the iCloud Backup Fix</h2>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Reframed the core value proposition</h3>
+        <p>The user raised, after research, that this app's real use case is data privacy more than limited connectivity — hosted assistants already handle brief offline gaps well enough, so "works without internet" alone is a thin differentiator, while "nothing ever leaves the device" is a guarantee no hosted provider's training opt-out actually matches (opt-out still means the provider's servers see and temporarily process the conversation). No architecture changed — the app was already fully local — but the framing directly drove one fix and two backlog items below. Logged as <strong>D31</strong>.</p>
+      </div>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Model files excluded from iCloud/iTunes backup</h3>
+        <p>Checked what the reframing actually implied for shipped code. The conversation database was already safe (D15's <code>location: 'default'</code> keeps SQLite outside the backed-up Documents directory — confirmed by re-reading <code>db.ts</code>, correcting an initial wrong assumption that it wasn't). The real gap was the downloaded GGUF model files, which had no backup exclusion. Fixed via <code>RNBlobUtil.ios.excludeFromBackupKey()</code>, applied on every fresh download and retroactively across <code>listInstalledModels()</code> so models downloaded before this fix are covered too. Logged as <strong>D27</strong>.</p>
+      </div>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Two privacy-motivated features added to the backlog</h3>
+        <p>Flagged, not built yet: a single "delete everything" action (all conversations + models in one step), and optionally gating the app behind Face ID/passcode. Both are the kind of control a privacy-conscious user specifically checks for, surfaced directly by thinking through what "privacy-first" needs to mean in practice. See Current Status below.</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -665,11 +732,15 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       <h2 class="phase-title">Current Status</h2>
       <div class="entry" data-kind="win">
         <h3 class="entry-title">Proven end to end, now on real hardware too</h3>
-        <p>Model download, on-device inference, streaming replies, context-usage tracking, conversation persistence, and auto-titling all work — verified on the Simulator (both hands-on and fully automated) and now running on a physical iPhone.</p>
+        <p>Model download (with a real queue and cancel), on-device inference, streaming replies with a real output-length ceiling, context-usage tracking, conversation persistence, auto-titling, and a Copy/Stop/Regenerate action set all work — verified on the Simulator and now on a physical iPhone, including a full round of real-conversation testing that caught and fixed two genuine bugs (BUG-11, BUG-12).</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>Physical-device testing so far only covers first launch on the Fast &amp; Light tier — real Metal-accelerated inference speed, and whether D23's recalculated RAM thresholds hold up, haven't been checked yet on-device. The Balanced and Best Quality tiers still haven't been download-tested anywhere, so their RAM/compute-buffer figures remain extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. The Best Quality tier's ~8GB RAM threshold — which now cautions on nearly every current iPhone — is deliberately left as-is until real on-device testing of that tier gives a reason to revisit it.</p>
+        <p>Physical-device testing so far only covers the Fast &amp; Light tier — real Metal-accelerated inference speed, and whether D23's recalculated RAM thresholds hold up, haven't been checked yet on-device. The Balanced and Best Quality tiers still haven't been download-tested anywhere, so their RAM/compute-buffer figures remain extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. Next up in the chat-feature build queue: editing a sent message, basic markdown rendering, a scroll-to-bottom button, and manual conversation renaming. The Best Quality tier's ~8GB RAM threshold is deliberately left as-is until real on-device testing of that tier gives a reason to revisit it.</p>
+      </div>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Backlog</h3>
+        <p>Capabilities raised and deliberately deferred rather than built immediately: <strong>user-adjustable temperature</strong> (currently hardcoded to 0.6 in <code>llama.ts</code>); a single <strong>"delete everything"</strong> action clearing all conversations and models at once; and optionally <strong>gating the app behind Face ID/passcode</strong> — the latter two surfaced directly from reframing the app's core value prop around privacy rather than connectivity (see Phase 17 and the Decision Log's D31).</p>
       </div>
     </section>
 

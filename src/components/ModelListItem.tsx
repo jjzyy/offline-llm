@@ -6,19 +6,25 @@ import { formatBytes } from '../services/modelStore';
 export function ModelListItem({
   entry,
   installed,
-  downloading,
+  active,
+  queued,
   progressFraction,
   onDownload,
   onDelete,
   onSelect,
+  onCancelActive,
+  onCancelQueued,
 }: {
   entry: ModelCatalogEntry;
   installed: boolean;
-  downloading: boolean;
+  active: boolean;
+  queued: boolean;
   progressFraction: number;
   onDownload: () => void;
   onDelete: () => void;
   onSelect: () => void;
+  onCancelActive: () => void;
+  onCancelQueued: () => void;
 }) {
   return (
     <View style={styles.card}>
@@ -29,7 +35,7 @@ export function ModelListItem({
       <Text style={styles.name}>{entry.name}</Text>
       <Text style={styles.tradeoff}>{entry.tradeoff}</Text>
 
-      {downloading ? (
+      {active ? (
         <View style={styles.progressTrack}>
           <View style={[styles.progressFill, { width: `${Math.round(progressFraction * 100)}%` }]} />
         </View>
@@ -41,19 +47,33 @@ export function ModelListItem({
             <TouchableOpacity style={styles.primaryButton} onPress={onSelect}>
               <Text style={styles.primaryButtonText}>Use this model</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.deleteButton} onPress={onDelete}>
-              <Text style={styles.deleteButtonText}>Delete</Text>
+            <TouchableOpacity style={styles.outlineButton} onPress={onDelete}>
+              <Text style={styles.outlineButtonText}>Delete</Text>
+            </TouchableOpacity>
+          </>
+        ) : active ? (
+          <>
+            <View style={[styles.primaryButton, styles.primaryButtonDisabled]}>
+              <Text style={styles.primaryButtonText}>
+                Downloading… {Math.round(progressFraction * 100)}%
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.outlineButton} onPress={onCancelActive}>
+              <Text style={styles.outlineButtonText}>Cancel</Text>
+            </TouchableOpacity>
+          </>
+        ) : queued ? (
+          <>
+            <View style={styles.queuedButton}>
+              <Text style={styles.queuedButtonText}>Queued — up next</Text>
+            </View>
+            <TouchableOpacity style={styles.outlineButtonNeutral} onPress={onCancelQueued}>
+              <Text style={styles.outlineButtonNeutralText}>Remove</Text>
             </TouchableOpacity>
           </>
         ) : (
-          <TouchableOpacity
-            style={[styles.primaryButton, downloading && styles.primaryButtonDisabled]}
-            onPress={onDownload}
-            disabled={downloading}
-          >
-            <Text style={styles.primaryButtonText}>
-              {downloading ? `Downloading… ${Math.round(progressFraction * 100)}%` : 'Download'}
-            </Text>
+          <TouchableOpacity style={styles.primaryButton} onPress={onDownload}>
+            <Text style={styles.primaryButtonText}>Download</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -127,7 +147,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
-  deleteButton: {
+  queuedButton: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#E5E7EB',
+    alignItems: 'center',
+  },
+  queuedButtonText: {
+    color: '#6B7280',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  outlineButton: {
     marginLeft: 8,
     paddingVertical: 10,
     paddingHorizontal: 14,
@@ -135,8 +167,21 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: '#EF4444',
   },
-  deleteButtonText: {
+  outlineButtonText: {
     color: '#EF4444',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  outlineButtonNeutral: {
+    marginLeft: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#9CA3AF',
+  },
+  outlineButtonNeutralText: {
+    color: '#6B7280',
     fontWeight: '600',
     fontSize: 14,
   },

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   FlatList,
@@ -11,6 +11,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { deleteConversation, listConversations } from '../services/conversationStore';
+import { getSnapshot, subscribe } from '../services/downloadQueue';
 import { ConversationListItem } from '../components/ConversationListItem';
 import type { Conversation, RootStackParamList } from '../types';
 
@@ -19,6 +20,7 @@ type Navigation = NativeStackNavigationProp<RootStackParamList, 'ConversationLis
 export function ConversationListScreen() {
   const navigation = useNavigation<Navigation>();
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const queue = useSyncExternalStore(subscribe, getSnapshot);
 
   const refresh = useCallback(() => {
     listConversations().then(setConversations);
@@ -54,6 +56,29 @@ export function ConversationListScreen() {
           <Text style={styles.newButtonText}>+ New</Text>
         </TouchableOpacity>
       </View>
+
+      {queue.activeId ? (
+        <TouchableOpacity
+          style={styles.downloadBanner}
+          onPress={() => navigation.navigate('ModelManager')}
+        >
+          <View style={styles.downloadBannerRow}>
+            <Text style={styles.downloadBannerText} numberOfLines={1}>
+              Downloading <Text style={styles.downloadBannerBold}>{queue.activeName}</Text>…{' '}
+              {Math.round(queue.activeProgress * 100)}%
+            </Text>
+            <Text style={styles.downloadBannerChevron}>›</Text>
+          </View>
+          <View style={styles.downloadBannerTrack}>
+            <View
+              style={[
+                styles.downloadBannerFill,
+                { width: `${Math.round(queue.activeProgress * 100)}%` },
+              ]}
+            />
+          </View>
+        </TouchableOpacity>
+      ) : null}
 
       {conversations.length === 0 ? (
         <View style={styles.emptyState}>
@@ -107,6 +132,41 @@ const styles = StyleSheet.create({
   newButtonText: {
     color: '#FFFFFF',
     fontWeight: '600',
+  },
+  downloadBanner: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E7EB',
+  },
+  downloadBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  downloadBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#374151',
+  },
+  downloadBannerBold: {
+    fontWeight: '600',
+  },
+  downloadBannerChevron: {
+    fontSize: 15,
+    color: '#9CA3AF',
+    marginLeft: 8,
+  },
+  downloadBannerTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E5E7EB',
+    overflow: 'hidden',
+  },
+  downloadBannerFill: {
+    height: '100%',
+    backgroundColor: '#2F6FED',
   },
   emptyState: {
     flex: 1,

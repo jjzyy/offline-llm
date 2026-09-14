@@ -1,4 +1,5 @@
 import RNBlobUtil from 'react-native-blob-util';
+import type { FetchBlobResponse, StatefulPromise } from 'react-native-blob-util';
 import DeviceInfo from 'react-native-device-info';
 import { MODEL_CATALOG, getCatalogEntry } from './modelCatalog';
 import type { InstalledModel, ModelCatalogEntry } from '../types';
@@ -45,6 +46,10 @@ export async function listInstalledModels(): Promise<InstalledModel[]> {
       continue;
     }
     const path = filePathFor(filename);
+    // Idempotent, so harmless to repeat on every listing — retroactively
+    // covers any model that finished downloading before this exclusion
+    // existed, without a separate one-time migration step.
+    await RNBlobUtil.ios.excludeFromBackupKey(path).catch(() => undefined);
     const stat = await RNBlobUtil.fs.stat(path);
     const catalogEntry = MODEL_CATALOG.find(m => m.filename === filename);
     installed.push({
@@ -78,40 +83,102 @@ export type DownloadProgress = {
   fraction: number;
 };
 
-export async function downloadModel(
+export type CancellableDownload = {
+  promise: Promise<string>;
+  cancel: () => void;
+};
+
+// Thrown when a download is stopped by an explicit cancel() call, never for
+// a real network/disk failure — downloadQueue.ts checks for this specific
+// type to decide whether to show an error alert (real failure) or just
+// quietly reset the row (the user asked for this, it's not an error).
+export class DownloadCancelledError extends Error {
+  constructor() {
+    super('Download cancelled');
+    this.name = 'DownloadCancelledError';
+  }
+}
+
+export function downloadModel(
   entry: ModelCatalogEntry,
   onProgress?: (progress: DownloadProgress) => void,
-): Promise<string> {
-  await ensureModelsDir();
+): CancellableDownload {
   const destination = filePathFor(entry.filename);
   const tempDestination = `${destination}.part`;
+  let wasCancelled = false;
+  let activeTask: StatefulPromise<FetchBlobResponse> | null = null;
 
-  const task = RNBlobUtil.config({
-    path: tempDestination,
-    overwrite: true,
-    timeout: 1800000, // 30 min ceiling for even the largest tier on a slow link
-    indicator: true,
-  }).fetch('GET', entry.downloadUrl);
+  const promise = (async (): Promise<string> => {
+    await ensureModelsDir();
+    if (wasCancelled) {
+      throw new DownloadCancelledError();
+    }
 
-  task.progress({ interval: 250 }, (received, total) => {
-    const receivedNum = Number(received);
-    const totalNum = Number(total);
-    onProgress?.({
-      bytesWritten: receivedNum,
-      totalBytes: totalNum,
-      fraction: totalNum > 0 ? receivedNum / totalNum : 0,
+    const task = RNBlobUtil.config({
+      path: tempDestination,
+      overwrite: true,
+      timeout: 1800000, // 30 min ceiling for even the largest tier on a slow link
+      indicator: true,
+      // Deliberately not using IOSBackgroundTask: true — react-native-blob-
+      // util's own native background-session delegate is an unfilled stub
+      // (never calls the completion handler iOS requires), and there's no
+      // AppDelegate hook to relaunch the app after a real termination
+      // either. A real fix means patching the library's native code, not
+      // flipping this flag — scoped out for now (see the Decision Log).
+      // A plain foreground session is enough for what actually needed
+      // fixing: the download surviving in-app navigation, which is handled
+      // by downloadQueue.ts's module-level state, not by this config.
+    }).fetch('GET', entry.downloadUrl);
+    activeTask = task;
+
+    task.progress({ interval: 250 }, (received, total) => {
+      const receivedNum = Number(received);
+      const totalNum = Number(total);
+      onProgress?.({
+        bytesWritten: receivedNum,
+        totalBytes: totalNum,
+        fraction: totalNum > 0 ? receivedNum / totalNum : 0,
+      });
     });
-  });
 
-  const res = await task;
-  const status = res.info().status;
-  if (status >= 400) {
-    await RNBlobUtil.fs.unlink(tempDestination).catch(() => undefined);
-    throw new Error(`Download failed with status ${status}`);
-  }
+    let res;
+    try {
+      res = await task;
+    } catch (error) {
+      await RNBlobUtil.fs.unlink(tempDestination).catch(() => undefined);
+      // Don't try to inspect the native error's shape to detect a cancel —
+      // our own flag, set synchronously by cancel() below, is the only
+      // reliable signal regardless of exactly how the library surfaces it.
+      throw wasCancelled ? new DownloadCancelledError() : error;
+    }
 
-  await RNBlobUtil.fs.mv(tempDestination, destination);
-  return destination;
+    if (wasCancelled) {
+      await RNBlobUtil.fs.unlink(tempDestination).catch(() => undefined);
+      throw new DownloadCancelledError();
+    }
+
+    const status = res.info().status;
+    if (status >= 400) {
+      await RNBlobUtil.fs.unlink(tempDestination).catch(() => undefined);
+      throw new Error(`Download failed with status ${status}`);
+    }
+
+    await RNBlobUtil.fs.mv(tempDestination, destination);
+    // Model weights are large (up to ~4.7GB) and trivially re-downloadable
+    // — backing them up to iCloud would just burn the user's backup quota
+    // and slow down every backup for no benefit. (The conversation
+    // database doesn't need this: it already lives outside the backed-up
+    // Documents directory — see db.ts's `location: 'default'`.)
+    await RNBlobUtil.ios.excludeFromBackupKey(destination).catch(() => undefined);
+    return destination;
+  })();
+
+  const cancel = () => {
+    wasCancelled = true;
+    activeTask?.cancel();
+  };
+
+  return { promise, cancel };
 }
 
 export async function deleteModel(filename: string): Promise<void> {
