@@ -13,8 +13,21 @@ const MODELS_DIR = `${RNBlobUtil.fs.dirs.DocumentDir}/models`;
 
 async function ensureModelsDir(): Promise<void> {
   const exists = await RNBlobUtil.fs.exists(MODELS_DIR);
-  if (!exists) {
+  if (exists) {
+    return;
+  }
+  try {
     await RNBlobUtil.fs.mkdir(MODELS_DIR);
+  } catch (error) {
+    // ModelManagerScreen's refresh() calls listInstalledModels() and
+    // getTotalStorageUsedBytes() concurrently, and both call this function —
+    // on a first-ever launch (nothing created yet) both can see "doesn't
+    // exist" before either finishes creating it. Only a real failure if the
+    // directory still isn't there once the race resolves.
+    const stillMissing = !(await RNBlobUtil.fs.exists(MODELS_DIR));
+    if (stillMissing) {
+      throw error;
+    }
   }
 }
 
