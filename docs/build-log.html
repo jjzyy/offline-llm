@@ -337,13 +337,14 @@
       <a href="#readme">13. README Rewrite</a>
       <a href="#ram-recalc">14. Swift Reconsidered, RAM Recalculated</a>
       <a href="#testlog">Testing Summary</a>
+      <a href="#physical-device">15. Physical iPhone Testing</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>14</strong> phases logged<br>
-      <strong>8</strong> bugs found &amp; fixed<br>
+      <strong>15</strong> phases logged<br>
+      <strong>10</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
-      Through Sep&nbsp;12, 2026
+      Through Sep&nbsp;13, 2026
     </div>
   </nav>
 
@@ -355,7 +356,7 @@
     </header>
 
     <div class="status-banner">
-      <strong>Where things stand:</strong> the full loop — download a model, load it, send a message, stream a reply, track context usage — works end to end, verified twice: once by the user typing directly in the Simulator, and once fully hands-off by automated coordinate-driven testing. Living document — updated as the build continues.
+      <strong>Where things stand:</strong> the full loop — download a model, load it, send a message, stream a reply, track context usage — works end to end, verified on the Simulator (both hands-on and fully automated) and now confirmed running on a physical iPhone. Living document — updated as the build continues.
     </div>
 
     <section class="phase" id="setup">
@@ -606,6 +607,40 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="physical-device">
+      <div class="phase-eyebrow">Off the Simulator, onto real hardware</div>
+      <h2 class="phase-title">15. Physical iPhone: Setup and First Bug</h2>
+      <p class="phase-intro">Signing, provisioning, and the device's own security prompts each needed a real fix — none of them were things the Simulator ever required.</p>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Three device-specific gates, one at a time</h3>
+        <p>Attempting <code>xcodebuild</code> for the connected device failed three times in sequence, each with a distinct cause: (1) <strong>Developer Mode disabled</strong> on the phone — a one-time toggle under Settings → Privacy &amp; Security, required by iOS 16+ before it'll run any development build at all; (2) <strong>no provisioning profile</strong> — <code>xcodebuild</code> run from the command line won't contact Apple's servers to auto-generate one for a never-seen-before device unless passed <code>-allowProvisioningUpdates</code> explicitly; (3) after install, the app refused to launch with <em>"invalid code signature... profile has not been explicitly trusted"</em> — iOS's standard first-run gate, cleared by trusting the developer certificate under Settings → General → VPN &amp; Device Management on the phone itself.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-09</span><h3 class="bug-title">App installed but couldn't reach Metro</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>Installing and launching the app directly via <code>xcrun devicectl</code> (bypassing Xcode's own Run pipeline) left it unable to connect to the Metro dev server — no bundle request ever appeared in Metro's log.</dd>
+          <dt>Diagnosis</dt><dd>Xcode's own device-debugging session sets up a USB tunnel that forwards the Metro connection between the Mac and the phone automatically; that tunnel is specific to Xcode's own Run action and isn't created by driving <code>xcodebuild</code> + <code>devicectl</code> manually.</dd>
+          <dt>Fix</dt><dd>Drove Xcode's actual Run pipeline via UI automation instead: selected the device through the <strong>Product → Destination</strong> menu (the toolbar's scheme/destination popover didn't expose its items to accessibility automation reliably, but the real menu bar did) and triggered <kbd>⌘R</kbd>. Connected immediately.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-10</span><h3 class="bug-title">Race condition in ensureModelsDir() on first-ever launch</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>An unhandled promise rejection on first open: <code>Directory '.../Documents/models' already exists</code>.</dd>
+          <dt>Diagnosis</dt><dd><code>ModelManagerScreen</code>'s refresh calls <code>listInstalledModels()</code> and <code>getTotalStorageUsedBytes()</code> concurrently via <code>Promise.all</code>, and both call <code>ensureModelsDir()</code>. On a genuinely fresh install, both can pass the "does it exist" check before either finishes creating it, so the second <code>mkdir()</code> throws. This never surfaced on the Simulator, because its <code>models/</code> directory already existed from every prior test run — a real device's first-ever launch was the first time this code path ran cold.</dd>
+          <dt>Fix</dt><dd>Made directory creation idempotent: catch the <code>mkdir()</code> error and only rethrow if the directory is still genuinely missing afterward, regardless of how many callers raced to create it.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Otherwise, running</h3>
+        <p>Beyond that one bug, the app came up and ran on real hardware on the first real attempt — the user confirmed it "otherwise looks like it is working."</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -619,6 +654,7 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
             <tr><td class="round">Round&nbsp;2</td><td>Automated</td><td>Typing and sending a message</td><td class="result-fail">Blocked — handed to user</td></tr>
             <tr><td class="round">Manual</td><td>User, in Simulator</td><td>Full chat: "Briefly summarize basketball"</td><td class="result-pass">Passed</td></tr>
             <tr><td class="round">Round&nbsp;3</td><td>Automated</td><td>Full chat: type + send "Hello are you working"</td><td class="result-pass">Passed</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>First launch on real hardware</td><td class="result-fail">Failed → Bug-10</td></tr>
           </tbody>
         </table>
       </div>
@@ -628,17 +664,17 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       <div class="phase-eyebrow">As of this log</div>
       <h2 class="phase-title">Current Status</h2>
       <div class="entry" data-kind="win">
-        <h3 class="entry-title">Proven end to end</h3>
-        <p>Model download, on-device inference, streaming replies, context-usage tracking, conversation persistence, and auto-titling all work — verified by both a human and by automation, independently.</p>
+        <h3 class="entry-title">Proven end to end, now on real hardware too</h3>
+        <p>Model download, on-device inference, streaming replies, context-usage tracking, conversation persistence, and auto-titling all work — verified on the Simulator (both hands-on and fully automated) and now running on a physical iPhone.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>Physical iPhone testing (Simulator-only so far — RAM checks and Metal acceleration will behave differently on real hardware, and D23's recalculated thresholds are unverified against a real device). The Balanced and Best Quality tiers haven't been download-tested, so their RAM/compute-buffer figures are extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. The Best Quality tier's revised ~8GB RAM threshold — which now cautions on nearly every current iPhone — is deliberately left as-is until real on-device testing gives a reason to revisit it.</p>
+        <p>Physical-device testing so far only covers first launch on the Fast &amp; Light tier — real Metal-accelerated inference speed, and whether D23's recalculated RAM thresholds hold up, haven't been checked yet on-device. The Balanced and Best Quality tiers still haven't been download-tested anywhere, so their RAM/compute-buffer figures remain extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. The Best Quality tier's ~8GB RAM threshold — which now cautions on nearly every current iPhone — is deliberately left as-is until real on-device testing of that tier gives a reason to revisit it.</p>
       </div>
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Build Log · reflects the build through Sep 12, 2026 · living document, appended to as the build continues.
+      Offline LLM Build Log · reflects the build through Sep 13, 2026 · living document, appended to as the build continues.
     </footer>
   </main>
 </div>
