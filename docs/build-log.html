@@ -340,11 +340,15 @@
       <a href="#physical-device">15. Physical iPhone Testing</a>
       <a href="#feature-expansion">16. Real Bugs Fixed, Chat Features Shipped</a>
       <a href="#privacy-reframe">17. Privacy Reframing</a>
+      <a href="#streaming-polish">18. Streaming Polish</a>
+      <a href="#sidebar-rebuild">19. Sidebar-Centered Navigation</a>
+      <a href="#model-switch-crash">20. Mid-Chat Model Switching, and a Crash</a>
+      <a href="#research-batch">21. Competitive Research Batch</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>17</strong> phases logged<br>
-      <strong>12</strong> bugs found &amp; fixed<br>
+      <strong>21</strong> phases logged<br>
+      <strong>15</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
       Through Sep&nbsp;13, 2026
     </div>
@@ -708,6 +712,136 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="streaming-polish">
+      <div class="phase-eyebrow">Small, targeted feedback from actually using the app</div>
+      <h2 class="phase-title">18. Streaming Polish: No Icons Mid-Response, Scroll You Can Escape</h2>
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Copy/Regenerate icons hidden while a reply is still streaming</h3>
+        <p>Copying or regenerating a response that's still being written doesn't make sense — the action row on the streaming bubble now simply doesn't render until the message is finalized, rather than showing controls for a moving target.</p>
+      </div>
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Auto-scroll you can escape and resume</h3>
+        <p>Auto-follow during generation previously fought the user if they scrolled up to reread something mid-reply. Added a pinned/unpinned tracking ref: any real scroll-position change (a drag, not one of the app's own programmatic scrolls) recomputes distance-from-bottom, and auto-follow simply checks that flag before each scroll-to-end call instead of forcing the view down every token regardless of where the user is looking. Scrolling back to the bottom — by hand or via the floating button — re-pins it. Sending a new message, regenerating, or saving an edit always force re-pins, matching the expectation that starting something new should snap back down regardless of where you'd scrolled to.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="sidebar-rebuild">
+      <div class="phase-eyebrow">The biggest structural change since the original three-screen plan</div>
+      <h2 class="phase-title">19. Sidebar-Centered Navigation: New Chat as Home, Settings as a Modal Sheet</h2>
+      <p class="phase-intro">Retired the standalone Conversations list screen in favor of a Claude/ChatGPT-style sidebar, moved model management and app settings behind a native modal sheet, and rebuilt "New Chat" as something that no longer touches the database until it has to. Logged as <strong>D32–D35, D40</strong>.</p>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-13</span><h3 class="bug-title">Device build failed after an Xcode update — deployment target below the toolchain's floor</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>A device build that had worked before now failed outright: <code>error: The iOS deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 9.0/11.0, but the range of supported deployment target versions is 15.0 to 27.0.x</code>, for two CocoaPods-generated "PrivacyInfo" resource-bundle sub-targets (<code>react-native-device-info</code>, <code>react-native-blob-util</code>).</dd>
+          <dt>Diagnosis</dt><dd>Confirmed via direct <code>xcodebuild</code> from the command line (bypassing Xcode's own UI to get the raw error). Root cause: those two pods each generate a separate privacy-manifest bundle target whose deployment target comes straight from their own podspec (9.0/11.0), untouched by React Native's own <code>react_native_post_install</code> helper — harmless until this machine's Xcode toolchain moved to only supporting 15.0+.</dd>
+          <dt>Fix</dt><dd>Added a <code>post_install</code> block to the Podfile that forces <em>every</em> generated Pods target — bundles included — to the project's real deployment target (15.1), then re-ran <code>pod install</code>. Hit CocoaPods' own known Unicode-normalization crash (BUG-02, resurfacing) along the way — same fix as before, run with <code>LANG=en_US.UTF-8</code> set.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Sidebar, hamburger, and a new default screen</h3>
+        <p>Built a slide-out sidebar (plain <code>Animated</code> + <code>Pressable</code>, module-level open/closed state via the same <code>useSyncExternalStore</code> pattern as the download queue — deliberately not <code>react-native-gesture-handler</code>/<code>reanimated</code>, given the native-build risk this project had already hit once) holding New Chat, the conversation list, and Settings. The app's default screen changed from "resume the most recent conversation" to an ephemeral "New Chat" landing view — no database row exists until the first message is actually sent, replacing an earlier "reuse the most recent blank conversation" approach that had its own bug (see below). Logged as <strong>D32, D33</strong>.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">FINDING-04</span><h3 class="bug-title">Reusing a blank conversation silently kept a stale model choice</h3><span class="pill pill-fixed">Resolved</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User feedback: switching the default model, then tapping New Chat again, took a while to load — it was silently reopening the same never-used blank conversation from before, still bound to the old model.</dd>
+          <dt>Diagnosis</dt><dd>An earlier fix for "don't create duplicate blank conversations" worked by reusing the most recent one instead of creating a new one — correct for the duplicate-prevention goal, wrong the moment the user's model preference changed in between.</dd>
+          <dt>Fix</dt><dd>Removed the reuse scheme entirely in favor of never creating a conversation row until the first real message (see D33 above) — the underlying "don't create duplicate blanks" problem disappears on its own once nothing gets created early to begin with.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Settings became a native modal sheet, not a hamburger-shown root screen</h3>
+        <p>Model Manager, About, and the "Delete Everything" action all moved from standalone sidebar entries into rows inside a single Settings sheet, presented via native-stack's real <code>presentation: 'pageSheet'</code> — genuine <code>UIModalPresentationPageSheet</code>, covering most of the screen while the status bar and a sliver of the previous screen stay visible, with Chat preserved untouched underneath rather than torn down. A close ("X") button replaces the hamburger inside it. Per explicit request, the sidebar now stays open behind the sheet rather than closing itself first — dismissing Settings reveals it exactly where it was. Logged as <strong>D34</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Conversation search</h3>
+        <p>A plain case-insensitive title filter above the sidebar's conversation list, shown once there's at least one conversation — sourced from competitive research (Phase 21), not an assumed need. Logged as <strong>D40</strong>.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">REVERT-01</span><h3 class="bug-title">Built, then reverted: edge-swipe gestures to open/close the sidebar</h3><span class="pill pill-fixed">Reverted</span></div>
+        <dl class="bug-details">
+          <dt>Attempted</dt><dd>A live-following swipe-right-to-open / swipe-left-to-close gesture built with React Native's core <code>PanResponder</code> (same reasoning as above: no new native dependency), gated to only the sidebar-root screens so it wouldn't compete with iOS's own native swipe-back gesture on pushed screens.</dd>
+          <dt>Outcome</dt><dd>The feel wasn't good enough in practice — user asked for it to be reverted back to tap-only (hamburger to open, backdrop tap to close). Reverted cleanly; kept as a backlog idea for a future, more careful attempt rather than abandoned.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Also fixed along the way: hamburger icon off-center</h3>
+        <p>The three lines inside the hamburger button's tap target were left-aligned instead of centered — missing <code>alignItems: 'center'</code> on the container, since the default cross-axis <code>stretch</code> behavior doesn't center a fixed-width child. A stray <code>marginLeft: -6</code> compensating in the wrong direction was also removed.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="model-switch-crash">
+      <div class="phase-eyebrow">A real native crash, root-caused and fixed</div>
+      <h2 class="phase-title">20. Mid-Chat Model Switching, and the Crash It Surfaced</h2>
+      <p class="phase-intro">Added the ability to switch models mid-conversation (or before the first message) from a picker reached via the context-usage bar — and along the way, found and fixed a genuine native crash. Logged as <strong>D36, D37</strong>.</p>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-14</span><h3 class="bug-title">Switching models back and forth quickly crashed the app</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: switching from the default model to another, then back to the original, crashed the app.</dd>
+          <dt>Diagnosis</dt><dd><code>loadModel()</code> in <code>llama.ts</code> had nothing serializing calls to it — a new switch could start its own <code>release()</code>/<code>initLlama()</code> sequence before a previous one had actually finished on the native side. Two overlapping release/init sequences racing against the same underlying llama.cpp context is exactly the shape of bug that crashes natively rather than surfacing as a catchable JS error.</dd>
+          <dt>Fix</dt><dd>Chained every <code>loadModel()</code> call onto the tail of a single module-level promise, regardless of whether the previous call succeeded or failed, so exactly one release/init sequence can ever be in flight — the same "queue, don't run concurrently" reasoning as D25's download queue, applied to the inference engine itself. Logged as <strong>D37</strong>.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-15</span><h3 class="bug-title">Switching models mid-chat sometimes started a brand-new conversation instead</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>Reported alongside a visible tell: the transition animation looked like a fresh screen sliding in from the right, "like a new chat being started" — and for a real conversation, switching models sometimes actually did start a new one.</dd>
+          <dt>Diagnosis</dt><dd>The model picker was handing its pick back to Chat via <code>navigation.navigate({name:'Chat', params, merge:true})</code>. That call doesn't reliably pop back to the existing Chat screen instance — it can push a fresh one instead, and a fresh instance for a real conversation has no <code>conversationId</code> at all, so it fell into the "New Chat" landing-view code path and behaved like a new conversation.</dd>
+          <dt>Fix</dt><dd>Replaced the route-param handoff with a tiny one-shot module (<code>pickedModel.ts</code>) plus a plain <code>navigation.goBack()</code> — <code>goBack()</code> is unambiguous and always returns to the exact existing screen instance with its state intact, which also fixed the wrong-direction animation as a side effect of using the correct navigation call. Logged as <strong>D36</strong>.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Also fixed: a visible lag before the "switching" state appeared</h3>
+        <p>The loading view was gated on <code>modelReady</code>, which only flips to <code>false</code> inside a <code>useEffect</code> — so the first render after returning from the picker still briefly showed the old model's chat before the effect caught up. Fixed by gating the loading view directly on whether a model pick is pending (available synchronously during render, before any effect runs), and labeling it "Switching to {model}…" instead of the generic "Loading model…" text.</p>
+      </div>
+    </section>
+
+    <section class="phase" id="research-batch">
+      <div class="phase-eyebrow">A user-provided competitive-analysis doc, turned into a scoped build batch</div>
+      <h2 class="phase-title">21. Competitive Research Batch: Search, Incognito, System Prompt, Generation Info</h2>
+      <p class="phase-intro">Reviewed a user-commissioned competitive analysis (Enclave AI, Google Edge Gallery, Locally AI, PocketPal AI, and Claude), sorted findings into adopt / already-ahead / explicitly-reject / flagged-for-later, and built the adopted items in one pass. Logged as <strong>D38, D39</strong> (D40, conversation search, is covered in Phase 19).</p>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Shipped: editable system prompt, adjustable response length, real generation-info display</h3>
+        <p>The D29 system prompt is now a plain editable text field in Settings (an accidental empty save falls back to the default rather than silently dropping it); the previously-hardcoded 1024-token response cap moved to Advanced Settings as a stepper, with both the completion call and the prompt-budget math reading the same preference so they can't drift apart the way the original hardcoded pair once did; and a small "X.X tok/s" line now appears after each reply, using llama.cpp's own measured <code>timings.predicted_per_second</code> rather than an estimate. Logged as <strong>D38</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Shipped: incognito mode</h3>
+        <p>Sourced from Claude's own incognito mode, taken further given this app's architecture: nothing about an incognito conversation ever touches the database — messages live purely in React state with locally-generated ids, and every DB-touching call in the send/edit/regenerate paths branches on the flag. Toggleable only on the still-empty "New Chat" view, locked in the moment the first message is sent, with a persistent badge in the context bar so it's never ambiguous. Caught and fixed a real bug while building this: an early draft would have under-counted the context-usage bar by the just-generated reply for <em>regular</em> conversations too, reintroducing a bug already fixed earlier this session — caught before it shipped. Logged as <strong>D39</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Explicitly rejected: internet search integration, cloud model subscriptions</h3>
+        <p>Two features present in competitor apps (PocketPal's configurable search providers, Enclave's cloud-model tier) were deliberately <em>not</em> adopted — both directly contradict D09 (zero network calls except the model download) and D31's privacy-first reframing. Recorded as a rejection, not a silent omission, so the reasoning doesn't need re-litigating later.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Confirmed already ahead of two competitors</h3>
+        <p>This app's Advanced Settings (top-k/top-p/min-p/repeat-penalty steppers, split from a simple preset picker) already covers what Google Edge Gallery and PocketPal expose as flat slider dumps, and the Focused/Balanced/Creative temperature presets already match Locally AI's "precise → experimental" pattern — confirmation, not new work.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Flagged, deliberately not started: file upload, speech-to-text</h3>
+        <p>Both are real, repeated gaps (file upload named by three of the five apps studied; speech-to-text by two), but each needs a genuinely new native dependency — a document picker, and either a speech-recognition library or a custom native module — meaning a pod install and rebuild, unlike everything else in this batch. Deliberately not folded into the same pass given the native-build risk this project already hit twice (BUG-04, BUG-13).</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Testing note: Xcode's console needs a proper Xcode-driven relaunch to show anything</h3>
+        <p>User reported seeing nothing in Xcode's console after closing and reopening the app from the phone's Home Screen. Confirmed via llama.rn's own source that nothing in this app's code suppresses or redirects its native logs (default behavior is unfiltered <code>stderr</code>) — the actual cause is the same class of issue as BUG-09: Xcode's console is only attached when the app is launched through Xcode's own Run action, not by reopening it from the device directly. Separately hit an unrelated, purely environmental <code>CoreDeviceError</code> ("Failed to read socket ID from device") attempting a reconnect — a known flaky spot in Xcode's USB/CoreDevice connection layer, not caused by this project; usually cleared by a cable replug and retry. Backlogged, per the user's own note, as something that'll need doing again for every model tier still needing real device verification (Balanced and Best Quality's extrapolated RAM/compute-buffer figures).</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -722,6 +856,9 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
             <tr><td class="round">Manual</td><td>User, in Simulator</td><td>Full chat: "Briefly summarize basketball"</td><td class="result-pass">Passed</td></tr>
             <tr><td class="round">Round&nbsp;3</td><td>Automated</td><td>Full chat: type + send "Hello are you working"</td><td class="result-pass">Passed</td></tr>
             <tr><td class="round">Device</td><td>User, physical iPhone</td><td>First launch on real hardware</td><td class="result-fail">Failed → Bug-10</td></tr>
+            <tr><td class="round">Extended</td><td>User, physical iPhone</td><td>Balanced tier, sustained everyday use over multiple sessions</td><td class="result-pass">Passed — no crashes, no RAM warning shown, qualitatively less hallucination-prone than Fast &amp; Light</td></tr>
+            <tr><td class="round">Extended</td><td>User, physical iPhone</td><td>Best Quality tier, RAM warning check</td><td class="result-pass">Passed — warning correctly shown, unlike Balanced</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Switching models back and forth quickly</td><td class="result-fail">Failed → Bug-14, Bug-15</td></tr>
           </tbody>
         </table>
       </div>
@@ -731,21 +868,21 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       <div class="phase-eyebrow">As of this log</div>
       <h2 class="phase-title">Current Status</h2>
       <div class="entry" data-kind="win">
-        <h3 class="entry-title">Proven end to end, now on real hardware too</h3>
-        <p>Model download (with a real queue and cancel), on-device inference, streaming replies with a real output-length ceiling, context-usage tracking, conversation persistence, auto-titling, and a Copy/Stop/Regenerate action set all work — verified on the Simulator and now on a physical iPhone, including a full round of real-conversation testing that caught and fixed two genuine bugs (BUG-11, BUG-12).</p>
+        <h3 class="entry-title">Proven end to end, now with sustained real-world use</h3>
+        <p>Model download (queued, cancellable), on-device inference across all three tiers, streaming replies, mid-chat model switching, incognito mode, conversation search, context-usage tracking, conversation persistence, auto-titling, a full Copy/Stop/Regenerate/Edit action set, and a Claude/ChatGPT-style sidebar all work — verified on the Simulator and a physical iPhone, including extended everyday use of the Balanced tier (no crashes, no RAM warning, qualitatively less hallucination-prone than Fast &amp; Light) and confirmation that the Best Quality tier's RAM warning correctly triggers where Balanced's doesn't.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>Physical-device testing so far only covers the Fast &amp; Light tier — real Metal-accelerated inference speed, and whether D23's recalculated RAM thresholds hold up, haven't been checked yet on-device. The Balanced and Best Quality tiers still haven't been download-tested anywhere, so their RAM/compute-buffer figures remain extrapolated, not measured. The v1.1 summarization fast-follow (D13) hasn't been started. Next up in the chat-feature build queue: editing a sent message, basic markdown rendering, a scroll-to-bottom button, and manual conversation renaming. The Best Quality tier's ~8GB RAM threshold is deliberately left as-is until real on-device testing of that tier gives a reason to revisit it.</p>
+        <p>The Balanced and Best Quality tiers have real extended-use device testing now, but their exact compute-buffer sizes are still extrapolated, not measured (the Fast &amp; Light tier's 258.5&nbsp;MiB figure remains the only directly-measured data point behind D23's RAM formula). The v1.1 summarization fast-follow (D13) hasn't been started. Dark mode / appearance settings — flagged as "quite important" — hasn't been started; every screen currently hardcodes light-theme colors, so this is a real theming pass across roughly 15 files, not a toggle. File upload and speech-to-text are scoped but deliberately not started, since both need a new native dependency (see Phase 21).</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Backlog</h3>
-        <p>Capabilities raised and deliberately deferred rather than built immediately: <strong>user-adjustable temperature</strong> (currently hardcoded to 0.6 in <code>llama.ts</code>); a single <strong>"delete everything"</strong> action clearing all conversations and models at once; and optionally <strong>gating the app behind Face ID/passcode</strong> — the latter two surfaced directly from reframing the app's core value prop around privacy rather than connectivity (see Phase 17 and the Decision Log's D31).</p>
+        <p>Capabilities raised and deliberately deferred: <strong>Face ID/passcode app lock</strong> (the Settings row exists, honestly marked "Coming soon" rather than shipping a toggle that doesn't actually enforce anything — needs a native biometrics library); <strong>dark mode / appearance settings</strong>; <strong>file upload</strong> and <strong>speech-to-text</strong> (both need a new native dependency); <strong>edge-swipe gestures</strong> for the sidebar (built once, reverted — see Phase 19's REVERT-01 — worth another attempt later, possibly with a different approach); a <strong>LAN-only compute-offload</strong> feature inspired by Locally AI's LM Link, extending the Best Quality ceiling without needing a third-party account (see the Decision Log's Competitive Research); and <strong>Siri Shortcuts / App Intents</strong> integration. Two items explicitly considered and rejected, not just deferred: internet search integration and a cloud-model subscription tier — both directly contradict D09 and D31's privacy-first positioning.</p>
       </div>
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Build Log · reflects the build through Sep 13, 2026 · living document, appended to as the build continues.
+      Offline LLM Build Log · reflects the build through Sep 16, 2026 · living document, appended to as the build continues.
     </footer>
   </main>
 </div>

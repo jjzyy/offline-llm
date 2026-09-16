@@ -41,7 +41,17 @@ export type Conversation = {
 };
 
 export type RootStackParamList = {
-  ConversationList: undefined;
-  ModelManager: { selectFor?: 'newConversation' } | undefined;
-  Chat: { conversationId: string };
+  ModelManager: undefined;
+  // No conversationId: the "New Chat" landing view — nothing is persisted
+  // until the first message is actually sent (see ChatScreen). A model
+  // choice made on SwitchModelScreen comes back via pickedModel.ts, not a
+  // route param — see that file for why.
+  Chat: { conversationId?: string };
+  // conversationId omitted in the same "New Chat" case above — there's
+  // nothing to persist a switch against yet, so the picker just hands its
+  // choice back via pickedModel.ts instead of writing to a row.
+  SwitchModel: { conversationId?: string; currentModelId: string };
+  Settings: undefined;
+  About: undefined;
+  AdvancedSettings: undefined;
 };

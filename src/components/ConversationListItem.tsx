@@ -5,11 +5,11 @@ import type { Conversation } from '../types';
 export function ConversationListItem({
   conversation,
   onPress,
-  onDelete,
+  onLongPress,
 }: {
   conversation: Conversation;
   onPress: () => void;
-  onDelete: () => void;
+  onLongPress: () => void;
 }) {
   const date = new Date(conversation.updatedAt);
   const dateLabel = date.toLocaleDateString(undefined, {
@@ -18,7 +18,7 @@ export function ConversationListItem({
   });
 
   return (
-    <TouchableOpacity style={styles.row} onPress={onPress} onLongPress={onDelete}>
+    <TouchableOpacity style={styles.row} onPress={onPress} onLongPress={onLongPress}>
       <View style={styles.textColumn}>
         <Text style={styles.title} numberOfLines={1}>
           {conversation.title}

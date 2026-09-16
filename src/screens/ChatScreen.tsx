@@ -5,46 +5,87 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
   appendMessage,
+  createConversation,
+  deleteMessagesAfter,
+  generateUniqueTitle,
   getAllMessagesForPrompt,
   getConversation,
   getMessages,
-  renameConversation,
+  setConversationModel,
   updateMessageContent,
 } from '../services/conversationStore';
 import { listInstalledModels } from '../services/modelStore';
+import { pickModelForNewConversation } from '../services/newConversation';
+import {
+  clearPendingPickedModel,
+  peekPendingPickedModel,
+} from '../services/pickedModel';
 import { loadModel, stopCompletion, streamCompletion } from '../services/llama';
 import { buildPromptMessages } from '../services/chatContext';
+import { getMaxResponseTokens, getSamplingParams, getSystemPrompt } from '../services/preferences';
 import { ChatBubble, PruneDivider, TruncatedNotice } from '../components/ChatBubble';
-import { MessageInput } from '../components/MessageInput';
-import type { ChatMessage, Conversation, RootStackParamList } from '../types';
+import { MessageInput, type EditingMessage } from '../components/MessageInput';
+import type { ChatMessage, ChatRole, InstalledModel, RootStackParamList } from '../types';
 
 type Navigation = NativeStackNavigationProp<RootStackParamList, 'Chat'>;
 type ChatRoute = RouteProp<RootStackParamList, 'Chat'>;
 
 const PAGE_SIZE = 30;
-const DEFAULT_TITLE = 'New Conversation';
+
+// Used for incognito messages, which never touch appendMessage (no DB row
+// to generate a real id from) — distinct prefix from conversationStore's
+// own id scheme purely so a stray log line is easy to recognize as local.
+function makeLocalMessage(conversationId: string, role: ChatRole, content: string): ChatMessage {
+  return {
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    conversationId,
+    role,
+    content,
+    createdAt: Date.now(),
+  };
+}
 
 export function ChatScreen() {
   const navigation = useNavigation<Navigation>();
   const route = useRoute<ChatRoute>();
-  const { conversationId } = route.params;
+  // The route param this screen was actually opened with — read once and
+  // never updated by this screen itself (see handleSend), so it can safely
+  // stay the init effect's dependency without that effect re-firing when a
+  // "New Chat" becomes a real conversation partway through this screen's
+  // life. `conversationId` state below is the up-to-date working value
+  // everywhere else once that happens.
+  const routeConversationId = route.params.conversationId;
+  // Read fresh on every render (not just in an effect) so the "Switching
+  // to X" loading view (further down) can appear on the very first render
+  // after returning from SwitchModelScreen — before the focus effect below
+  // has even run, let alone finished the actual switch.
+  const pendingPickedModel = peekPendingPickedModel();
   const headerHeight = useHeaderHeight();
 
-  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(
+    routeConversationId ?? null,
+  );
+  const [currentModel, setCurrentModel] = useState<InstalledModel | null>(null);
   const [contextSize, setContextSize] = useState(4096);
   const [modelReady, setModelReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Only ever changeable before the first message is sent (see the welcome
+  // view's toggle below) — once a conversation exists, real or incognito,
+  // this is locked in for its lifetime rather than something that could
+  // retroactively change what's already been kept or discarded.
+  const [isIncognito, setIsIncognito] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
@@ -63,28 +104,127 @@ export function ChatScreen() {
   // send the next message rather than staying attached to that bubble
   // forever.
   const [lastTruncated, setLastTruncated] = useState(false);
+  // Same v1-simplification spirit — llama.cpp's own measured throughput for
+  // the most recent reply, shown as a lightweight honesty signal rather
+  // than an estimate. Cleared on the next send, same as lastTruncated.
+  const [lastTokensPerSecond, setLastTokensPerSecond] = useState<number | null>(null);
+  const [editingMessage, setEditingMessage] = useState<EditingMessage | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 
   const listRef = useRef<FlatList>(null);
+  // Whether auto-scroll should keep following new content. Starts true
+  // (pinned); a manual scroll away from the bottom during generation
+  // un-pins it (checked in scrollToBottomImmediate below), and scrolling
+  // back down — by hand or via the floating button — re-pins it. A ref,
+  // not state: read inside a scroll-event-driven callback that fires on
+  // every frame of momentum scrolling, where a state update's extra
+  // re-render would be wasted work.
+  const isPinnedToBottomRef = useRef(true);
+
+  // Tracks which model is actually loaded right now. Used as a fast-path
+  // check by the picked-model focus effect below (skip reloading if the
+  // "new" choice is already what's loaded) — a ref rather than currentModel
+  // state so it's never stale inside an async closure regardless of
+  // exactly when that closure runs.
+  const loadedModelIdRef = useRef<string | null>(null);
+
+  // Mirrors `messages` for incognito's in-memory prompt history. handleSend
+  // and friends aren't re-created on every message (messages isn't in their
+  // dependency arrays — deliberately, to avoid recreating them that often),
+  // so reading `messages` directly inside those closures would see a stale
+  // array; this ref is always current regardless.
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // Recomputes the context-usage bar from a given message history — used
+  // both for a real conversation (history fetched from the database) and
+  // an incognito one (history taken straight from messagesRef, since
+  // there's no database row to fetch from).
+  const refreshUsage = useCallback(
+    async (fullHistory: ChatMessage[]) => {
+      const [systemPrompt, maxTokens] = await Promise.all([
+        getSystemPrompt(),
+        getMaxResponseTokens(),
+      ]);
+      const built = await buildPromptMessages(fullHistory, contextSize, systemPrompt, maxTokens);
+      setUsageFraction(built.usageFraction);
+      setPrunedCount(built.prunedCount);
+    },
+    [contextSize],
+  );
 
   useEffect(() => {
     let cancelled = false;
 
     async function init() {
-      const conv = await getConversation(conversationId);
-      if (!conv || cancelled) {
-        setLoadError('Conversation not found.');
-        return;
-      }
-      setConversation(conv);
-      navigation.setOptions({ title: conv.title });
+      if (routeConversationId) {
+        const conv = await getConversation(routeConversationId);
+        if (!conv || cancelled) {
+          setLoadError('Conversation not found.');
+          return;
+        }
+        navigation.setOptions({ title: conv.title });
 
-      const installed = await listInstalledModels();
-      const model = installed.find(m => m.id === conv.modelId);
-      if (!model) {
-        setLoadError('This conversation’s model is no longer installed.');
+        const installed = await listInstalledModels();
+        const model = installed.find(m => m.id === conv.modelId);
+        if (!model) {
+          setLoadError('This conversation’s model is no longer installed.');
+          return;
+        }
+        setCurrentModel(model);
+        setContextSize(model.contextSize);
+
+        try {
+          await loadModel(model.filePath, model.contextSize, fraction => {
+            if (!cancelled) {
+              setLoadProgress(fraction);
+            }
+          });
+        } catch (error) {
+          if (!cancelled) {
+            setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
+          }
+          return;
+        }
+        loadedModelIdRef.current = model.id;
+
+        const initialMessages = await getMessages(routeConversationId, { limit: PAGE_SIZE });
+        // Computed once up front so the context bar reflects an existing
+        // conversation's real history the moment it opens, rather than
+        // sitting at 0% (as if the conversation were empty) until the next
+        // message is actually sent.
+        const fullHistory = await getAllMessagesForPrompt(routeConversationId);
+        const [systemPrompt, maxTokens] = await Promise.all([
+          getSystemPrompt(),
+          getMaxResponseTokens(),
+        ]);
+        const built = await buildPromptMessages(fullHistory, model.contextSize, systemPrompt, maxTokens);
+        if (!cancelled) {
+          setMessages(initialMessages);
+          setHasMoreOlder(initialMessages.length === PAGE_SIZE);
+          setUsageFraction(built.usageFraction);
+          setPrunedCount(built.prunedCount);
+          setModelReady(true);
+        }
         return;
       }
+
+      // No conversationId — the "New Chat" landing view. Nothing gets
+      // written to the database here; a real conversation only comes into
+      // existence once handleSend below actually creates one.
+      const model = await pickModelForNewConversation();
+      if (cancelled) {
+        return;
+      }
+      if (!model) {
+        navigation.replace('ModelManager');
+        return;
+      }
+      setCurrentModel(model);
       setContextSize(model.contextSize);
+      navigation.setOptions({ title: 'New Chat' });
 
       try {
         await loadModel(model.filePath, model.contextSize, fraction => {
@@ -98,11 +238,13 @@ export function ChatScreen() {
         }
         return;
       }
+      loadedModelIdRef.current = model.id;
 
-      const initialMessages = await getMessages(conversationId, { limit: PAGE_SIZE });
       if (!cancelled) {
-        setMessages(initialMessages);
-        setHasMoreOlder(initialMessages.length === PAGE_SIZE);
+        setMessages([]);
+        setHasMoreOlder(false);
+        setUsageFraction(0);
+        setPrunedCount(0);
         setModelReady(true);
       }
     }
@@ -111,7 +253,100 @@ export function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [conversationId, navigation]);
+  }, [routeConversationId, navigation]);
+
+  // Handles a model choice made on SwitchModelScreen, whether this chat is
+  // still the ephemeral "New Chat" landing view (nothing to persist yet —
+  // just swap what's loaded in memory) or a real conversation (persist the
+  // change too). Reads pickedModel.ts rather than a route param — see that
+  // file for why — and fires on focus, since goBack() from SwitchModelScreen
+  // returns here via a focus event, not a param change.
+  useFocusEffect(
+    useCallback(() => {
+      const pending = peekPendingPickedModel();
+      if (!pending) {
+        return;
+      }
+      let cancelled = false;
+
+      async function applyPickedModel() {
+        if (!pending) {
+          return;
+        }
+        try {
+          if (pending.modelId === loadedModelIdRef.current) {
+            return;
+          }
+          const installed = await listInstalledModels();
+          const model = installed.find(m => m.id === pending.modelId);
+          if (!model) {
+            return;
+          }
+
+          setModelReady(false);
+          setLoadProgress(0);
+          try {
+            await loadModel(model.filePath, model.contextSize, fraction => {
+              if (!cancelled) {
+                setLoadProgress(fraction);
+              }
+            });
+          } catch (error) {
+            if (!cancelled) {
+              setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
+            }
+            return;
+          }
+          if (cancelled) {
+            return;
+          }
+
+          loadedModelIdRef.current = model.id;
+          setCurrentModel(model);
+          setContextSize(model.contextSize);
+
+          if (conversationId && !isIncognito) {
+            await setConversationModel(conversationId, model.id);
+            const fullHistory = await getAllMessagesForPrompt(conversationId);
+            if (!cancelled) {
+              await refreshUsage(fullHistory);
+            }
+          } else if (conversationId && isIncognito) {
+            if (!cancelled) {
+              await refreshUsage(messagesRef.current);
+            }
+          } else {
+            setUsageFraction(0);
+            setPrunedCount(0);
+          }
+
+          if (!cancelled) {
+            setModelReady(true);
+          }
+        } finally {
+          // Cleared here regardless of outcome (including "already loaded"
+          // and "model not found") so a stale pick can never bleed into a
+          // later focus of this same screen, or a different one.
+          clearPendingPickedModel();
+        }
+      }
+
+      applyPickedModel();
+      return () => {
+        cancelled = true;
+      };
+    }, [conversationId, isIncognito, refreshUsage]),
+  );
+
+  const handleOpenSwitchModel = useCallback(() => {
+    if (!currentModel) {
+      return;
+    }
+    navigation.navigate('SwitchModel', {
+      conversationId: conversationId ?? undefined,
+      currentModelId: currentModel.id,
+    });
+  }, [navigation, conversationId, currentModel]);
 
   useEffect(() => {
     if (modelReady) {
@@ -122,15 +357,31 @@ export function ChatScreen() {
   // Fires after the list's actual layout catches up with new content (a
   // growing streamed bubble, a newly-sent message) — unlike calling
   // scrollToEnd() directly from the per-token callback, this doesn't race
-  // ahead of the real measured height, which was why the last line used to
-  // render flush against the bottom edge with no breathing room, looking
-  // half cut-off while text was still arriving.
-  const handleContentSizeChange = useCallback(() => {
-    listRef.current?.scrollToEnd({ animated: true });
+  // ahead of the real measured height. Animated:false is deliberate: an
+  // animated scroll takes ~250-350ms, and tokens can arrive faster than
+  // that, so successive animated calls were interrupting each other and
+  // never quite landing on the true bottom — an immediate jump on every
+  // firing always lands exactly at the current absolute end instead.
+  //
+  // Gated on isPinnedToBottomRef: if the user scrolled up to read earlier
+  // messages while a reply is still generating, this backs off instead of
+  // fighting them back down to the bottom on every new token.
+  const scrollToBottomImmediate = useCallback(() => {
+    if (!isPinnedToBottomRef.current) {
+      return;
+    }
+    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
   }, []);
 
+  const handleContentSizeChange = useCallback(() => {
+    scrollToBottomImmediate();
+  }, [scrollToBottomImmediate]);
+
   const loadOlder = useCallback(async () => {
-    if (loadingOlder || !hasMoreOlder || messages.length === 0) {
+    // hasMoreOlder is only ever true for a real, already-loaded conversation
+    // (the ephemeral "New Chat" view sets it false), so conversationId is
+    // guaranteed here — the check still narrows it for TypeScript.
+    if (loadingOlder || !hasMoreOlder || messages.length === 0 || !conversationId) {
       return;
     }
     setLoadingOlder(true);
@@ -144,54 +395,195 @@ export function ChatScreen() {
   }, [conversationId, hasMoreOlder, loadingOlder, messages]);
 
   const runCompletion = useCallback(
-    async (historyForPrompt: ChatMessage[]): Promise<{ content: string; truncated: boolean }> => {
-      const built = await buildPromptMessages(historyForPrompt, contextSize);
+    async (
+      historyForPrompt: ChatMessage[],
+    ): Promise<{ content: string; truncated: boolean; tokensPerSecond: number }> => {
+      const [systemPrompt, maxTokens, sampling] = await Promise.all([
+        getSystemPrompt(),
+        getMaxResponseTokens(),
+        getSamplingParams(),
+      ]);
+      const built = await buildPromptMessages(historyForPrompt, contextSize, systemPrompt, maxTokens);
       setUsageFraction(built.usageFraction);
       setPrunedCount(built.prunedCount);
-      const outcome = await streamCompletion(built.messages, partial => setStreamingText(partial));
-      return { content: outcome.content, truncated: outcome.truncated };
+      const outcome = await streamCompletion(
+        built.messages,
+        partial => setStreamingText(partial),
+        sampling,
+        maxTokens,
+      );
+      return {
+        content: outcome.content,
+        truncated: outcome.truncated,
+        tokensPerSecond: outcome.tokensPerSecond,
+      };
     },
     [contextSize],
   );
 
   const handleSend = useCallback(
     async (text: string) => {
-      const userMessage = await appendMessage(conversationId, 'user', text);
-      setMessages(prev => [...prev, userMessage]);
+      let activeConversationId = conversationId;
 
-      if (conversation && conversation.title === DEFAULT_TITLE) {
-        const title = text.length > 40 ? `${text.slice(0, 40)}…` : text;
-        await renameConversation(conversationId, title);
-        setConversation(prev => (prev ? { ...prev, title } : prev));
-        navigation.setOptions({ title });
+      if (!activeConversationId) {
+        // First message of a "New Chat" — this is the moment it actually
+        // becomes a real, saved conversation and appears in the sidebar
+        // (or, if incognito was toggled on, a permanently unsaved one —
+        // that choice is locked in right here).
+        if (!currentModel) {
+          return;
+        }
+        if (isIncognito) {
+          activeConversationId = `incognito-${Date.now()}`;
+          navigation.setOptions({ title: 'Incognito Chat' });
+        } else {
+          const rawTitle = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+          const title = await generateUniqueTitle(rawTitle);
+          const newConversation = await createConversation(currentModel.id, title);
+          activeConversationId = newConversation.id;
+          navigation.setOptions({ title });
+        }
+        setConversationId(activeConversationId);
       }
 
+      const userMessage = isIncognito
+        ? makeLocalMessage(activeConversationId, 'user', text)
+        : await appendMessage(activeConversationId, 'user', text);
+      setMessages(prev => [...prev, userMessage]);
+
+      // Sending always snaps back to the bottom regardless of where the
+      // user had scrolled to before — same expectation as Claude/ChatGPT.
+      isPinnedToBottomRef.current = true;
       setIsSending(true);
       setStreamingText('');
       setLastTruncated(false);
+      setLastTokensPerSecond(null);
       try {
-        const fullHistory = await getAllMessagesForPrompt(conversationId);
-        const { content, truncated } = await runCompletion(fullHistory);
+        const fullHistory = isIncognito
+          ? [...messagesRef.current, userMessage]
+          : await getAllMessagesForPrompt(activeConversationId);
+        const { content, truncated, tokensPerSecond } = await runCompletion(fullHistory);
 
-        const assistantMessage = await appendMessage(conversationId, 'assistant', content);
+        const assistantMessage = isIncognito
+          ? makeLocalMessage(activeConversationId, 'assistant', content)
+          : await appendMessage(activeConversationId, 'assistant', content);
         setMessages(prev => [...prev, assistantMessage]);
         setLastTruncated(truncated);
+        setLastTokensPerSecond(tokensPerSecond);
+        await refreshUsage([...fullHistory, assistantMessage]);
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
       } finally {
         setStreamingText(null);
         setIsSending(false);
+        // The finished message renders with its action-icon row, which the
+        // streaming footer bubble never had — that's a further content-size
+        // increase beyond the last streamed frame, so settle again once it's
+        // actually on screen rather than trusting the in-flight scroll to
+        // already cover it.
+        scrollToBottomImmediate();
       }
     },
-    [conversation, conversationId, navigation, runCompletion],
+    [conversationId, currentModel, isIncognito, navigation, runCompletion, scrollToBottomImmediate, refreshUsage],
   );
 
   const handleStop = useCallback(() => {
     stopCompletion();
   }, []);
 
+  // Distance-from-bottom threshold below which the floating scroll-to-bottom
+  // button hides itself — small enough that it doesn't flicker in and out
+  // from a couple pixels of momentum scroll.
+  const SCROLL_TO_BOTTOM_THRESHOLD = 120;
+
+  const handleScroll = useCallback(
+    (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - contentOffset.y - layoutMeasurement.height;
+      const atBottom = distanceFromBottom <= SCROLL_TO_BOTTOM_THRESHOLD;
+      setShowScrollToBottom(!atBottom);
+      // This fires for every scroll-position change regardless of cause
+      // (a user drag, or our own programmatic scrollToEnd calls) — but
+      // that's fine here: while pinned, our own calls keep the position at
+      // the bottom, so this just keeps re-confirming pinned==true. The
+      // only way distanceFromBottom actually grows is a real user drag
+      // away from the bottom, which is exactly what should un-pin it.
+      isPinnedToBottomRef.current = atBottom;
+    },
+    [],
+  );
+
+  const handleScrollToBottomPress = useCallback(() => {
+    isPinnedToBottomRef.current = true;
+    listRef.current?.scrollToEnd({ animated: true });
+  }, []);
+
+  const handleEditStart = useCallback((message: ChatMessage) => {
+    setEditingMessage({ id: message.id, content: message.content });
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingMessage(null);
+  }, []);
+
+  const handleSaveEdit = useCallback(
+    async (messageId: string, newContent: string) => {
+      // Editing only ever targets an already-persisted (or already-sent,
+      // for incognito) message, which only exists once this conversation
+      // is real — conversationId is guaranteed set by the time this can be
+      // called.
+      if (!conversationId) {
+        return;
+      }
+      if (!isIncognito) {
+        await updateMessageContent(messageId, newContent);
+        await deleteMessagesAfter(conversationId, messageId);
+      }
+      setEditingMessage(null);
+
+      let truncatedHistory: ChatMessage[] = [];
+      setMessages(prev => {
+        const idx = prev.findIndex(m => m.id === messageId);
+        if (idx === -1) {
+          return prev;
+        }
+        truncatedHistory = [...prev.slice(0, idx), { ...prev[idx], content: newContent }];
+        return truncatedHistory;
+      });
+
+      isPinnedToBottomRef.current = true;
+      setIsSending(true);
+      setStreamingText('');
+      setLastTruncated(false);
+      setLastTokensPerSecond(null);
+      try {
+        const fullHistory = isIncognito
+          ? truncatedHistory
+          : await getAllMessagesForPrompt(conversationId);
+        const { content, truncated, tokensPerSecond } = await runCompletion(fullHistory);
+        const assistantMessage = isIncognito
+          ? makeLocalMessage(conversationId, 'assistant', content)
+          : await appendMessage(conversationId, 'assistant', content);
+        setMessages(prev => [...prev, assistantMessage]);
+        setLastTruncated(truncated);
+        setLastTokensPerSecond(tokensPerSecond);
+        await refreshUsage([...fullHistory, assistantMessage]);
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+      } finally {
+        setStreamingText(null);
+        setIsSending(false);
+        scrollToBottomImmediate();
+      }
+    },
+    [conversationId, isIncognito, runCompletion, scrollToBottomImmediate, refreshUsage],
+  );
+
   const handleRegenerate = useCallback(async () => {
-    if (isSending || messages.length === 0) {
+    // Same reasoning as handleSaveEdit above — regenerating only ever
+    // targets an already-persisted (or already-sent) assistant reply.
+    if (isSending || messages.length === 0 || !conversationId) {
       return;
     }
     const last = messages[messages.length - 1];
@@ -200,27 +592,37 @@ export function ChatScreen() {
     }
 
     setMessages(prev => prev.slice(0, -1));
+    isPinnedToBottomRef.current = true;
     setIsSending(true);
     setStreamingText('');
     setLastTruncated(false);
+    setLastTokensPerSecond(null);
     try {
-      const fullHistory = await getAllMessagesForPrompt(conversationId);
+      const fullHistory = isIncognito
+        ? messagesRef.current.slice(0, -1)
+        : await getAllMessagesForPrompt(conversationId);
       // Regenerating means asking again without the old answer in the
       // prompt — drop it, not just off-screen but out of what the model
       // sees, or it would just be echoed back.
-      const historyWithoutLastReply = fullHistory.slice(0, -1);
-      const { content, truncated } = await runCompletion(historyWithoutLastReply);
+      const historyWithoutLastReply = isIncognito ? fullHistory : fullHistory.slice(0, -1);
+      const { content, truncated, tokensPerSecond } = await runCompletion(historyWithoutLastReply);
 
-      await updateMessageContent(last.id, content);
-      setMessages(prev => [...prev, { ...last, content }]);
+      if (!isIncognito) {
+        await updateMessageContent(last.id, content);
+      }
+      const updatedLast = { ...last, content };
+      setMessages(prev => [...prev, updatedLast]);
       setLastTruncated(truncated);
+      setLastTokensPerSecond(tokensPerSecond);
+      await refreshUsage([...historyWithoutLastReply, updatedLast]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
     } finally {
       setStreamingText(null);
       setIsSending(false);
+      scrollToBottomImmediate();
     }
-  }, [conversationId, isSending, messages, runCompletion]);
+  }, [conversationId, isIncognito, isSending, messages, runCompletion, scrollToBottomImmediate, refreshUsage]);
 
   if (loadError) {
     return (
@@ -230,12 +632,20 @@ export function ChatScreen() {
     );
   }
 
-  if (!modelReady) {
+  // pendingPickedModel is checked directly here (not just !modelReady) so
+  // this loading view appears on the very first render after navigating
+  // back from SwitchModelScreen — before the focus effect above has even
+  // run, let alone reached its own setModelReady(false). Waiting for the
+  // effect meant one frame of the previous model's chat was visible again
+  // first.
+  if (!modelReady || pendingPickedModel) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color="#2F6FED" />
         <Text style={styles.loadingText}>
-          Loading model… {Math.round(loadProgress * 100)}%
+          {pendingPickedModel
+            ? `Switching to ${pendingPickedModel.modelName}… ${Math.round(loadProgress * 100)}%`
+            : `Loading model… ${Math.round(loadProgress * 100)}%`}
         </Text>
       </View>
     );
@@ -251,57 +661,135 @@ export function ChatScreen() {
       keyboardVerticalOffset={headerHeight}
     >
       <View style={styles.usageBar}>
-        <Text style={[styles.usageText, { color: usageColor }]}>
-          Context: {usagePercent}%
-          {prunedCount > 0 ? ' · some earlier messages left out of memory' : ''}
-        </Text>
+        <View style={styles.usageRow}>
+          <View style={styles.usageLeftGroup}>
+            <Text style={[styles.usageText, { color: usageColor }]}>
+              Context: {usagePercent}%
+            </Text>
+            {isIncognito ? (
+              <View style={styles.incognitoBadge}>
+                <Text style={styles.incognitoBadgeText}>Incognito</Text>
+              </View>
+            ) : null}
+          </View>
+          <TouchableOpacity style={styles.modelPill} onPress={handleOpenSwitchModel}>
+            <Text style={styles.modelPillText} numberOfLines={1}>
+              {currentModel?.name ?? ''}
+            </Text>
+            <Text style={styles.modelPillChevron}>⌄</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.usageTrack}>
+          <View
+            style={[
+              styles.usageFill,
+              { width: `${usagePercent}%`, backgroundColor: usageColor },
+            ]}
+          />
+        </View>
+        {prunedCount > 0 ? (
+          <Text style={styles.usagePrunedText}>Some earlier messages left out of memory</Text>
+        ) : null}
       </View>
 
-      <FlatList
-        ref={listRef}
-        data={messages}
-        keyExtractor={item => item.id}
-        renderItem={({ item, index }) => (
-          <ChatBubble
-            message={item}
-            isLastAssistantMessage={
-              !isSending && index === messages.length - 1 && item.role === 'assistant'
-            }
-            onRegenerate={handleRegenerate}
-          />
-        )}
-        onContentSizeChange={handleContentSizeChange}
-        ListHeaderComponent={
-          <>
-            {loadingOlder ? (
-              <ActivityIndicator style={styles.loadOlderSpinner} color="#9CA3AF" />
-            ) : hasMoreOlder ? (
-              <TouchableOpacity onPress={loadOlder} style={styles.loadOlderButton}>
-                <Text style={styles.loadOlderText}>Load earlier messages</Text>
-              </TouchableOpacity>
-            ) : null}
-            {prunedCount > 0 ? <PruneDivider /> : null}
-          </>
-        }
-        ListFooterComponent={
-          streamingText !== null ? (
+      <View style={styles.listWrapper}>
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={item => item.id}
+          renderItem={({ item, index }) => (
             <ChatBubble
-              message={{
-                id: 'streaming',
-                conversationId,
-                role: 'assistant',
-                content: streamingText || '…',
-                createdAt: Date.now(),
-              }}
+              message={item}
+              isLastAssistantMessage={
+                !isSending && index === messages.length - 1 && item.role === 'assistant'
+              }
+              onRegenerate={handleRegenerate}
+              onEdit={
+                item.role === 'user' && !isSending ? () => handleEditStart(item) : undefined
+              }
             />
-          ) : lastTruncated ? (
-            <TruncatedNotice />
-          ) : undefined
-        }
-        contentContainerStyle={styles.listContent}
-      />
+          )}
+          onContentSizeChange={handleContentSizeChange}
+          onScroll={handleScroll}
+          scrollEventThrottle={100}
+          keyboardDismissMode="interactive"
+          ListHeaderComponent={
+            <>
+              {loadingOlder ? (
+                <ActivityIndicator style={styles.loadOlderSpinner} color="#9CA3AF" />
+              ) : hasMoreOlder ? (
+                <TouchableOpacity onPress={loadOlder} style={styles.loadOlderButton}>
+                  <Text style={styles.loadOlderText}>Load earlier messages</Text>
+                </TouchableOpacity>
+              ) : null}
+              {prunedCount > 0 ? <PruneDivider /> : null}
+            </>
+          }
+          ListEmptyComponent={
+            <View style={styles.welcome}>
+              <Text style={styles.welcomeHeading}>What would you like to talk about?</Text>
+              {currentModel ? (
+                <Text style={styles.welcomeModel}>Using {currentModel.name}</Text>
+              ) : null}
+              <Text style={styles.welcomePrivacy}>
+                Runs entirely on this device — nothing you type ever leaves it.
+              </Text>
+              <View style={styles.incognitoToggleRow}>
+                <View style={styles.incognitoToggleTextColumn}>
+                  <Text style={styles.incognitoToggleLabel}>Incognito</Text>
+                  <Text style={styles.incognitoToggleDescription}>
+                    Don't save this chat — it disappears when you leave.
+                  </Text>
+                </View>
+                <Switch value={isIncognito} onValueChange={setIsIncognito} />
+              </View>
+            </View>
+          }
+          ListFooterComponent={
+            streamingText !== null ? (
+              <ChatBubble
+                message={{
+                  id: 'streaming',
+                  // A synthetic display-only object (like the 'streaming'
+                  // id above) — by the time this actually renders,
+                  // conversationId state is set (handleSend sets it before
+                  // streaming starts), but the fallback keeps this typed
+                  // as a real ChatMessage without a non-null assertion.
+                  conversationId: conversationId ?? '',
+                  role: 'assistant',
+                  content: streamingText || '…',
+                  createdAt: Date.now(),
+                }}
+                isStreaming
+              />
+            ) : lastTruncated || lastTokensPerSecond !== null ? (
+              <View style={styles.footerNotices}>
+                {lastTruncated ? <TruncatedNotice /> : null}
+                {lastTokensPerSecond !== null ? (
+                  <Text style={styles.generationInfoText}>
+                    {lastTokensPerSecond.toFixed(1)} tok/s
+                  </Text>
+                ) : null}
+              </View>
+            ) : undefined
+          }
+          contentContainerStyle={[styles.listContent, messages.length === 0 && styles.listContentEmpty]}
+        />
+        {showScrollToBottom ? (
+          <TouchableOpacity style={styles.scrollToBottomButton} onPress={handleScrollToBottomPress}>
+            <View style={styles.scrollToBottomArrow} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
-      <MessageInput onSend={handleSend} onStop={handleStop} isGenerating={isSending} />
+      <MessageInput
+        onSend={handleSend}
+        onStop={handleStop}
+        isGenerating={isSending}
+        editingMessage={editingMessage}
+        onSaveEdit={handleSaveEdit}
+        onCancelEdit={handleCancelEdit}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -337,9 +825,155 @@ const styles = StyleSheet.create({
   usageText: {
     fontSize: 12,
   },
+  usageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  usageLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+  },
+  incognitoBadge: {
+    marginLeft: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    backgroundColor: '#111827',
+  },
+  incognitoBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  modelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: '45%',
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: '#F3F4F6',
+  },
+  modelPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  modelPillChevron: {
+    fontSize: 10,
+    color: '#9CA3AF',
+    marginLeft: 3,
+  },
+  usageTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E5E7EB',
+    overflow: 'hidden',
+  },
+  usageFill: {
+    height: '100%',
+  },
+  usagePrunedText: {
+    marginTop: 4,
+    fontSize: 11,
+    color: '#9CA3AF',
+  },
+  listWrapper: {
+    flex: 1,
+  },
+  scrollToBottomButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#D1D5DB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  scrollToBottomArrow: {
+    width: 8,
+    height: 8,
+    borderRightWidth: 1.6,
+    borderBottomWidth: 1.6,
+    borderColor: '#4B5563',
+    transform: [{ rotate: '45deg' }, { translateY: -2 }],
+  },
   listContent: {
     paddingTop: 10,
     paddingBottom: 28,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
+  },
+  welcome: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  welcomeHeading: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#111827',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  welcomeModel: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginBottom: 20,
+  },
+  welcomePrivacy: {
+    fontSize: 13,
+    color: '#9CA3AF',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  incognitoToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 24,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  incognitoToggleTextColumn: {
+    flex: 1,
+    marginRight: 12,
+  },
+  incognitoToggleLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  incognitoToggleDescription: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  footerNotices: {
+    alignItems: 'center',
+  },
+  generationInfoText: {
+    marginTop: 2,
+    marginBottom: 8,
+    fontSize: 11,
+    color: '#C4C9D1',
   },
   loadOlderSpinner: {
     marginVertical: 10,

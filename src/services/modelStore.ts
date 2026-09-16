@@ -189,6 +189,21 @@ export async function deleteModel(filename: string): Promise<void> {
   }
 }
 
+// Backing store for the "delete everything" privacy action (see the Decision
+// Log's D31 reframing) — wipes every installed model file in one step rather
+// than deleting them one at a time.
+export async function deleteAllInstalledModels(): Promise<void> {
+  const installed = await listInstalledModels();
+  await Promise.all(
+    installed.map(async model => {
+      const exists = await RNBlobUtil.fs.exists(model.filePath);
+      if (exists) {
+        await RNBlobUtil.fs.unlink(model.filePath);
+      }
+    }),
+  );
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) {
     return `${(bytes / 1024 ** 3).toFixed(1)} GB`;

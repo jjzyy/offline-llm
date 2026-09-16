@@ -1,16 +1,19 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
+import Markdown from 'react-native-markdown-display';
 import type { ChatMessage } from '../types';
 
 export function ChatBubble({
   message,
   isLastAssistantMessage,
+  isStreaming,
   onRegenerate,
   onEdit,
 }: {
   message: ChatMessage;
   isLastAssistantMessage?: boolean;
+  isStreaming?: boolean;
   onRegenerate?: () => void;
   onEdit?: () => void;
 }) {
@@ -20,28 +23,42 @@ export function ChatBubble({
     <View style={[styles.row, isUser ? styles.rowUser : styles.rowAssistant]}>
       <View style={isUser ? styles.columnUser : styles.columnAssistant}>
         <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAssistant]}>
-          <Text style={isUser ? styles.textUser : styles.textAssistant}>
-            {message.content}
-          </Text>
+          {isUser ? (
+            <Text style={styles.textUser}>{message.content}</Text>
+          ) : isStreaming ? (
+            // Markdown re-parses its whole input from scratch on every
+            // render — fine once, but re-running that on every single
+            // streamed token (against a string that's growing the entire
+            // time) starved the JS thread badly enough to visibly stall
+            // auto-scroll. Plain text while actively streaming, then a
+            // single markdown parse once the message is finalized.
+            <Text style={styles.textStreaming}>{message.content}</Text>
+          ) : (
+            <Markdown style={markdownStyles}>{message.content}</Markdown>
+          )}
         </View>
-        <View style={[styles.actionRow, isUser ? styles.actionRowUser : styles.actionRowAssistant]}>
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={() => Clipboard.setString(message.content)}
+        {isStreaming ? null : (
+          <View
+            style={[styles.actionRow, isUser ? styles.actionRowUser : styles.actionRowAssistant]}
           >
-            <CopyIcon />
-          </TouchableOpacity>
-          {isUser && onEdit ? (
-            <TouchableOpacity style={styles.actionButton} onPress={onEdit}>
-              <EditIcon />
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => Clipboard.setString(message.content)}
+            >
+              <CopyIcon />
             </TouchableOpacity>
-          ) : null}
-          {!isUser && isLastAssistantMessage && onRegenerate ? (
-            <TouchableOpacity style={styles.actionButton} onPress={onRegenerate}>
-              <RegenerateIcon />
-            </TouchableOpacity>
-          ) : null}
-        </View>
+            {isUser && onEdit ? (
+              <TouchableOpacity style={styles.actionButton} onPress={onEdit}>
+                <EditIcon />
+              </TouchableOpacity>
+            ) : null}
+            {!isUser && isLastAssistantMessage && onRegenerate ? (
+              <TouchableOpacity style={styles.actionButton} onPress={onRegenerate}>
+                <RegenerateIcon />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -59,7 +76,10 @@ function CopyIcon() {
 function EditIcon() {
   return (
     <View style={styles.icon}>
-      <View style={styles.editIconLine} />
+      <View style={styles.pencilContainer}>
+        <View style={styles.pencilShaft} />
+        <View style={styles.pencilTip} />
+      </View>
     </View>
   );
 }
@@ -129,7 +149,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
   },
-  textAssistant: {
+  textStreaming: {
     color: '#111827',
     fontSize: 16,
   },
@@ -173,13 +193,25 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  editIconLine: {
-    width: 12,
-    height: 12,
-    borderWidth: 1.4,
-    borderColor: '#9CA3AF',
-    borderRadius: 2,
-    transform: [{ rotate: '45deg' }],
+  pencilContainer: {
+    alignItems: 'center',
+    transform: [{ rotate: '-45deg' }],
+  },
+  pencilShaft: {
+    width: 3,
+    height: 9,
+    backgroundColor: '#9CA3AF',
+    borderRadius: 1,
+  },
+  pencilTip: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderTopWidth: 3,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: '#9CA3AF',
   },
   regenerateIconRing: {
     width: 12,
@@ -196,5 +228,51 @@ const styles = StyleSheet.create({
   dividerText: {
     fontSize: 12,
     color: '#9CA3AF',
+  },
+});
+
+// Assistant replies render as markdown (bold, lists, code) to match what
+// Claude/ChatGPT's own apps do; user messages stay plain text since people
+// don't compose in markdown when typing on a phone. Only the rules that
+// come up in normal chat replies are styled — the library's defaults cover
+// anything unstyled here (tables, blockquotes, etc).
+const markdownStyles = StyleSheet.create({
+  body: {
+    color: '#111827',
+    fontSize: 16,
+  },
+  paragraph: {
+    marginTop: 0,
+    marginBottom: 6,
+  },
+  code_inline: {
+    backgroundColor: '#D1D5DB',
+    color: '#111827',
+    fontFamily: 'Menlo',
+    fontSize: 14,
+    paddingHorizontal: 4,
+    borderRadius: 4,
+  },
+  code_block: {
+    backgroundColor: '#D1D5DB',
+    color: '#111827',
+    fontFamily: 'Menlo',
+    fontSize: 13,
+    padding: 8,
+    borderRadius: 8,
+  },
+  fence: {
+    backgroundColor: '#D1D5DB',
+    color: '#111827',
+    fontFamily: 'Menlo',
+    fontSize: 13,
+    padding: 8,
+    borderRadius: 8,
+  },
+  bullet_list: {
+    marginBottom: 6,
+  },
+  ordered_list: {
+    marginBottom: 6,
   },
 });

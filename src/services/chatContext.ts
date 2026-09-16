@@ -1,21 +1,8 @@
 import type { RNLlamaOAICompatibleMessage } from 'llama.rn';
-import { countTokens, RESPONSE_RESERVE_TOKENS } from './llama';
+import { countTokens } from './llama';
 import type { ChatMessage } from '../types';
 
 const SAFETY_MARGIN_TOKENS = 64;
-
-// Mitigates, doesn't eliminate, small-model hallucination (e.g. a 1B model
-// confidently inventing a company's founder). This is an inherent property
-// of running a model this size on-device (see D06's tradeoff copy for each
-// tier) — explicit honesty instructions measurably reduce confident
-// fabrication, paired with a lower temperature in llama.ts, but neither
-// makes a small model actually know things it wasn't trained on.
-const SYSTEM_PROMPT =
-  "You are a helpful, honest assistant. When you're not confident about a " +
-  'specific fact — a name, date, statistic, or other detail — say so ' +
-  "plainly instead of guessing. It's better to say \"I'm not sure\" or " +
-  '"I don\'t have reliable information about that" than to state ' +
-  'something that might be incorrect.';
 
 export type PromptBuildResult = {
   messages: RNLlamaOAICompatibleMessage[];
@@ -28,12 +15,18 @@ export type PromptBuildResult = {
 // stopping as soon as the budget is spent means this only ever costs work
 // proportional to what actually fits in the window, not to the size of the
 // whole conversation on disk.
+//
+// systemPrompt and maxResponseTokens come from preferences.ts (both are
+// user-editable in Settings now) rather than being hardcoded here, so the
+// budget math always reflects whatever's actually about to be sent.
 export async function buildPromptMessages(
   allMessages: ChatMessage[],
   contextSize: number,
+  systemPrompt: string,
+  maxResponseTokens: number,
 ): Promise<PromptBuildResult> {
-  const systemTokens = await countTokens(SYSTEM_PROMPT);
-  const budget = contextSize - RESPONSE_RESERVE_TOKENS - SAFETY_MARGIN_TOKENS - systemTokens;
+  const systemTokens = await countTokens(systemPrompt);
+  const budget = contextSize - maxResponseTokens - SAFETY_MARGIN_TOKENS - systemTokens;
 
   const included: ChatMessage[] = [];
   let tokensUsed = 0;
@@ -50,7 +43,7 @@ export async function buildPromptMessages(
 
   return {
     messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: systemPrompt },
       ...included.map(m => ({ role: m.role, content: m.content })),
     ],
     prunedCount: allMessages.length - included.length,

@@ -71,6 +71,25 @@ export async function createConversation(
   return conversation;
 }
 
+// A conversation now only gets created once the user actually sends a
+// message (see ChatScreen), so titles need to be deduplicated at that
+// point instead of just truncating the message text: two different chats
+// that both start "Can you help me..." would otherwise be indistinguishable
+// in the sidebar. Starts appending at (2), matching the everyday convention
+// (a lone "Copy" file vs. "Copy (2)"), not (1).
+export async function generateUniqueTitle(baseTitle: string): Promise<string> {
+  const existing = await listConversations();
+  const existingTitles = new Set(existing.map(c => c.title));
+  if (!existingTitles.has(baseTitle)) {
+    return baseTitle;
+  }
+  let suffix = 2;
+  while (existingTitles.has(`${baseTitle} (${suffix})`)) {
+    suffix++;
+  }
+  return `${baseTitle} (${suffix})`;
+}
+
 export async function renameConversation(
   conversationId: string,
   title: string,
@@ -82,12 +101,37 @@ export async function renameConversation(
   ]);
 }
 
+// Used both to replace a blank conversation's model choice (New Chat,
+// re-picking after a default-model change) and for mid-conversation model
+// switching — updates in place rather than deleting/recreating so an
+// existing conversation id (and, in the switch case, its messages) stays
+// intact.
+export async function setConversationModel(
+  conversationId: string,
+  modelId: string,
+): Promise<void> {
+  const db = await getDb();
+  await db.executeSql('UPDATE conversations SET model_id = ? WHERE id = ?;', [
+    modelId,
+    conversationId,
+  ]);
+}
+
 export async function touchConversation(conversationId: string): Promise<void> {
   const db = await getDb();
   await db.executeSql(
     'UPDATE conversations SET updated_at = ? WHERE id = ?;',
     [Date.now(), conversationId],
   );
+}
+
+// Backing store for the "delete everything" privacy action (see the Decision
+// Log's D31 reframing) — a single, complete wipe rather than deleting
+// conversations one at a time.
+export async function deleteAllConversations(): Promise<void> {
+  const db = await getDb();
+  await db.executeSql('DELETE FROM messages;');
+  await db.executeSql('DELETE FROM conversations;');
 }
 
 export async function deleteConversation(conversationId: string): Promise<void> {
@@ -175,6 +219,29 @@ export async function updateMessageContent(
     content,
     messageId,
   ]);
+}
+
+// Used by "edit a sent message": once a past user message changes, every
+// reply that followed it was responding to the old text and no longer makes
+// sense — drop them rather than leaving a stale reply attached above an
+// edited question.
+export async function deleteMessagesAfter(
+  conversationId: string,
+  messageId: string,
+): Promise<void> {
+  const db = await getDb();
+  const [result] = await db.executeSql(
+    'SELECT created_at FROM messages WHERE id = ?;',
+    [messageId],
+  );
+  if (result.rows.length === 0) {
+    return;
+  }
+  const createdAt = result.rows.item(0).created_at;
+  await db.executeSql(
+    'DELETE FROM messages WHERE conversation_id = ? AND created_at > ?;',
+    [conversationId, createdAt],
+  );
 }
 
 // All history a conversation actually has, oldest-first — used only to build

@@ -9,22 +9,24 @@ export function ModelListItem({
   active,
   queued,
   progressFraction,
+  isDefault,
   onDownload,
   onDelete,
-  onSelect,
   onCancelActive,
   onCancelQueued,
+  onSetDefault,
 }: {
   entry: ModelCatalogEntry;
   installed: boolean;
   active: boolean;
   queued: boolean;
   progressFraction: number;
+  isDefault: boolean;
   onDownload: () => void;
   onDelete: () => void;
-  onSelect: () => void;
   onCancelActive: () => void;
   onCancelQueued: () => void;
+  onSetDefault: () => void;
 }) {
   return (
     <View style={styles.card}>
@@ -35,6 +37,16 @@ export function ModelListItem({
       <Text style={styles.name}>{entry.name}</Text>
       <Text style={styles.tradeoff}>{entry.tradeoff}</Text>
 
+      {installed ? (
+        isDefault ? (
+          <Text style={styles.defaultBadge}>★ Default model for new chats</Text>
+        ) : (
+          <TouchableOpacity onPress={onSetDefault}>
+            <Text style={styles.setDefaultLink}>Set as default for new chats</Text>
+          </TouchableOpacity>
+        )
+      ) : null}
+
       {active ? (
         <View style={styles.progressTrack}>
           <View style={[styles.progressFill, { width: `${Math.round(progressFraction * 100)}%` }]} />
@@ -43,14 +55,9 @@ export function ModelListItem({
 
       <View style={styles.actionsRow}>
         {installed ? (
-          <>
-            <TouchableOpacity style={styles.primaryButton} onPress={onSelect}>
-              <Text style={styles.primaryButtonText}>Use this model</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.outlineButton} onPress={onDelete}>
-              <Text style={styles.outlineButtonText}>Delete</Text>
-            </TouchableOpacity>
-          </>
+          <TouchableOpacity style={styles.outlineButtonFull} onPress={onDelete}>
+            <Text style={styles.outlineButtonText}>Delete</Text>
+          </TouchableOpacity>
         ) : active ? (
           <>
             <View style={[styles.primaryButton, styles.primaryButtonDisabled]}>
@@ -118,6 +125,18 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginBottom: 10,
   },
+  defaultBadge: {
+    fontSize: 12,
+    color: '#2F6FED',
+    fontWeight: '600',
+    marginBottom: 10,
+  },
+  setDefaultLink: {
+    fontSize: 12,
+    color: '#6B7280',
+    textDecorationLine: 'underline',
+    marginBottom: 10,
+  },
   progressTrack: {
     height: 6,
     borderRadius: 3,
@@ -166,6 +185,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: '#EF4444',
+  },
+  outlineButtonFull: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#EF4444',
+    alignItems: 'center',
   },
   outlineButtonText: {
     color: '#EF4444',

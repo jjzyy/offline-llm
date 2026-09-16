@@ -1,13 +1,14 @@
 # Offline LLM
 
-A fully offline chat app for iOS — the LLM runs entirely on-device, with zero network calls needed once a model is downloaded. Built after a trip to Japan with frequent connectivity gaps and a lot of unanswered questions about language and culture in the moment.
+A privacy-first chat app for iOS — the LLM runs entirely on-device, so no conversation ever reaches a server, not even temporarily. That's a stronger guarantee than any hosted assistant's "we won't train on your data" opt-out: opt-out still means a provider's servers see and briefly process what you type. Here there's no server in the loop at all, in any capacity, ever — the only network call anywhere in the app is the one-time download of a model file. (The idea started from a trip to Japan with patchy connectivity, but offline access on its own turned out to be a thinner reason to exist than the privacy guarantee that came for free with the same architecture — see the Decision Log's D31.)
 
 ## What it does
 
-- **Three curated model tiers** — Fast & Light, Balanced, Best Quality — each with a plain-language tradeoff description, so you choose deliberately instead of inheriting one compromise.
-- **Fully offline inference** — the only network call anywhere in the app is the one-time model download.
+- **Fully offline inference, by construction** — nothing about a conversation ever leaves the device; the only network call anywhere in the app is the one-time model download, and downloaded models are excluded from iCloud/iTunes backup too.
+- **Three curated model tiers** — Fast & Light, Balanced, Best Quality — each with a plain-language tradeoff description, so you choose deliberately instead of inheriting one compromise, plus a soft RAM warning before picking a tier your device may not handle well.
 - **Multiple saved conversations**, persisted in on-device SQLite, with pagination so history never slows the app down as it grows.
 - **A context-window manager that's honest about its limits**: a sliding-window prompt builder prunes old messages at clean boundaries (never mid-message), and a live context-usage indicator shows exactly how full the model's memory is — the specific fix for a "forgets/hallucinates mid-conversation" failure mode this project set out to avoid.
+- **Chat actions modeled on Claude/ChatGPT's own mobile apps** — copy any message, stop a reply mid-generation, regenerate the last response — plus a visible notice when a reply hits its output-length cap instead of silently trailing off.
 
 ## Tech stack
 
@@ -19,7 +20,7 @@ A fully offline chat app for iOS — the LLM runs entirely on-device, with zero 
 | Model downloads | `react-native-blob-util` |
 | Navigation | React Navigation (native-stack) |
 
-React Native was chosen specifically so app logic never requires writing Swift — see **[Why is this almost all TypeScript?](#why-is-this-almost-all-typescript)** below if that surprised you.
+React Native was chosen specifically so app logic never requires writing Swift.
 
 ## Setup
 
@@ -80,4 +81,4 @@ Open either file directly in a browser after cloning — they're self-contained 
 
 ## Status
 
-Download → load → chat → stream → context-tracking all work end to end, verified both manually and via automated testing in the iOS Simulator. Not yet done: physical-device testing, the Balanced/Best Quality tiers haven't been download-tested, and context summarization (the v1.1 fast-follow) hasn't been started.
+Download → load → chat → stream → context-tracking all work end to end, verified both in the iOS Simulator and on a physical iPhone (Fast & Light tier). Not yet done: the Balanced/Best Quality tiers haven't been download-tested on-device, context summarization (the v1.1 fast-follow) hasn't been started, and a handful of UI issues (keyboard dismiss gesture, context-% not updating on reopening a conversation, a real visual context indicator, message editing) are backlogged for the next round. See the Build Log for the full, current list.

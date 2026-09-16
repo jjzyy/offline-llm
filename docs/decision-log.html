@@ -17,6 +17,8 @@
     --status-decided-bg:rgba(63,125,92,0.12);
     --status-deferred:#6B6F80;
     --status-deferred-bg:rgba(107,111,128,0.14);
+    --status-reverted:#A34A3B;
+    --status-reverted-bg:rgba(163,74,59,0.12);
     --shadow:rgba(27,30,39,0.07);
   }
   @media (prefers-color-scheme: dark){
@@ -34,6 +36,8 @@
       --status-decided-bg:rgba(114,194,154,0.14);
       --status-deferred:#9298AC;
       --status-deferred-bg:rgba(146,152,172,0.16);
+      --status-reverted:#E08877;
+      --status-reverted-bg:rgba(224,136,119,0.16);
       --shadow:rgba(0,0,0,0.4);
     }
   }
@@ -51,6 +55,8 @@
     --status-decided-bg:rgba(114,194,154,0.14);
     --status-deferred:#9298AC;
     --status-deferred-bg:rgba(146,152,172,0.16);
+    --status-reverted:#E08877;
+    --status-reverted-bg:rgba(224,136,119,0.16);
     --shadow:rgba(0,0,0,0.4);
   }
 
@@ -185,6 +191,7 @@
   }
   .decision[data-status="deferred"]{border-left-color:var(--status-deferred);}
   .decision[data-status="decided"]{border-left-color:var(--status-decided);}
+  .decision[data-status="reverted"]{border-left-color:var(--status-reverted);}
   .decision-head{
     display:flex;
     align-items:baseline;
@@ -205,6 +212,7 @@
   }
   .pill-decided{color:var(--status-decided); background:var(--status-decided-bg);}
   .pill-deferred{color:var(--status-deferred); background:var(--status-deferred-bg);}
+  .pill-reverted{color:var(--status-reverted); background:var(--status-reverted-bg);}
   .pill-sourced{color:var(--accent-ink); background:var(--accent-soft);}
   .d-rationale{margin:0 0 0.35rem; font-size:0.95rem; color:var(--ink);}
   .d-alt{margin:0; font-size:0.78rem; color:var(--ink-faint);}
@@ -359,9 +367,9 @@
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>31</strong> decisions logged<br>
-      <strong>28</strong> decided · <strong>3</strong> deferred<br>
-      Through Sep&nbsp;13, 2026
+      <strong>40</strong> decisions logged<br>
+      <strong>36</strong> decided · <strong>3</strong> deferred · <strong>1</strong> reverted<br>
+      Through Sep&nbsp;16, 2026
     </div>
   </nav>
 
@@ -518,6 +526,22 @@
         <p class="d-rationale">Copy (every message), Regenerate (last assistant reply only), and Edit (user messages) ship as small always-visible icons below each bubble, matching how Claude's and ChatGPT's own mobile apps actually surface these actions — deliberately chosen over a long-press context menu, which is more common in general-purpose mobile UI but not what the two reference apps this project is explicitly modeling its flows on actually do. Multiple regenerated-response variants (swipeable alternate replies) was considered and explicitly scoped out for now.</p>
         <p class="d-alt"><span class="alt-label">Considered</span>Long-press action menu — the first instinct, corrected once actually checking what Claude/ChatGPT's mobile apps do</p>
       </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D36</span><h3 class="d-title">Mid-chat model switching via a pure-picker screen + a one-shot handoff module</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The model pill in the context-usage bar opens a picker (also reused for the very first model choice on a fresh "New Chat") that never touches the database itself — it hands its pick back to Chat through a tiny module-level store (<code>pickedModel.ts</code>) and a plain <code>navigation.goBack()</code>, and Chat decides what that means: persist it against a real conversation, or just swap what's loaded in memory for a still-unsaved chat. The first implementation tried handing the pick back via <code>navigate({name:'Chat', params, merge:true})</code> — it looked right, but wasn't reliable: it could push a fresh Chat screen instance instead of actually returning to the existing one, which for a real conversation meant the new instance had no <code>conversationId</code> at all and silently behaved like a brand-new chat. <code>goBack()</code> is unambiguous — it always returns to the exact existing screen instance with its state intact.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Returning the pick via route params with <code>merge: true</code> — abandoned after it produced the "switching starts a new conversation" bug described above</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D37</span><h3 class="d-title">Serialize every native model load/release call</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Switching models back and forth in quick succession was crashing the app. Root cause: <code>loadModel()</code> had nothing serializing it — a new call could start its own <code>release()</code>/<code>initLlama()</code> sequence before a previous one had actually finished on the native side, and two overlapping release/init sequences racing against the same underlying llama.cpp context is exactly the kind of thing that crashes natively rather than throwing a catchable JS error. Fixed by chaining every call onto the tail of a single module-level promise (regardless of whether the previous one succeeded or failed), so exactly one release/init sequence can ever be in flight at a time — the same "one at a time, not concurrent" reasoning as D25's download queue, applied to the inference engine itself.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D38</span><h3 class="d-title">User-editable system prompt, response length, and a real generation-info display</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">Three settings additions sourced directly from competitive research (see Competitive Research below): the system prompt from D29 is now a plain editable text field in Settings rather than a fixed constant (an empty save falls back to the default rather than silently sending no system prompt at all, which would undo D29's mitigation); the previously-hardcoded 1024-token response cap moved to Advanced Settings as an adjustable value, with both the completion call and the prompt-budget math reading the same preference so they can't drift apart the way the original pair of hardcoded 512s once did; and a small "X.X tok/s" line now appears after each reply, using llama.cpp's own measured <code>predicted_per_second</code> timing rather than an estimate.</p>
+      </article>
     </section>
 
     <section class="group" id="storage">
@@ -541,6 +565,11 @@
         <div class="decision-head"><span class="d-id">D16</span><h3 class="d-title">Paginated message loading in Chat</h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">Direct consequence of moving to SQLite: load the most recent messages first, fetch older ones lazily as the person scrolls up, so a conversation's age never affects how responsive the screen feels.</p>
       </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D39</span><h3 class="d-title">Incognito mode — a conversation that never touches the database at all</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven, privacy-driven</span></div>
+        <p class="d-rationale">Sourced from Claude's own incognito mode (see Competitive Research) but taken further, in keeping with D31's privacy-first framing: Claude's incognito still means the conversation is processed on a server, just not saved to history — this app's version means the conversation never exists anywhere except this screen's own React state for as long as it's open. Toggleable only on the still-empty "New Chat" landing view (locked in the moment the first message is sent, real or incognito — not something that can retroactively change what's already been kept or discarded), with a persistent "Incognito" badge in the context bar so it's never ambiguous whether a chat is being kept. Implementation-wise, every database call in the send/edit/regenerate paths branches on this flag — for incognito, message history is read straight from a React-state mirror instead of a SQLite query, and messages get locally-generated ids instead of ones from <code>appendMessage</code>.</p>
+      </article>
     </section>
 
     <section class="group" id="structure">
@@ -551,11 +580,41 @@
       <article class="decision" data-status="decided">
         <div class="decision-head"><span class="d-id">D17</span><h3 class="d-title">Three-screen stack: Conversations · Chat · Model Manager</h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">A standard, well-supported React Navigation (native-stack) pattern that maps one-to-one onto the app's three surfaces: browse past conversations, chat, manage models.</p>
+        <p class="d-alt"><span class="alt-label">Superseded</span>by D32 — the standalone Conversations list screen was retired once the sidebar took over that job</p>
       </article>
 
       <article class="decision" data-status="decided">
         <div class="decision-head"><span class="d-id">D18</span><h3 class="d-title"><code>screens/</code> · <code>services/</code> · <code>components/</code> · <code>navigation/</code></h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">Conventional RN separation of concerns — <code>services/</code> (model downloads, SQLite, the llama.rn wrapper, context pruning) stays independent of <code>screens/</code> and <code>components/</code>, so the logic most worth getting right isn't entangled with presentation.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D32</span><h3 class="d-title">Sidebar + hamburger replaces the Conversations screen; "New Chat" is the default view</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-confirmed</span></div>
+        <p class="d-rationale">Matched to how Claude and ChatGPT's own mobile apps are actually laid out: a slide-out sidebar (module-level open/closed state, plain <span class="term">Animated</span> + <span class="term">Pressable</span> — no new native dependency) holds account-level navigation — New Chat at top, the conversation list below it, Settings pinned at the bottom — while Chat itself is what the app opens into, not a separate list screen you have to leave. The app's actual default screen changed accordingly: instead of resuming the most recent conversation, every launch (and every tap of "New Chat") lands on an ephemeral, unsaved landing view — see D33. A conversation only shows up in the sidebar once it's real.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Auto-resuming the most recent conversation on launch — tried first, reversed after user feedback that it should always be a fresh start, matching the reference apps</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D33</span><h3 class="d-title">A conversation isn't created until the first message is actually sent</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">"New Chat" no longer writes a row to the database up front — it's an in-memory landing state (model loaded, zero messages) until <code>handleSend</code> creates the real conversation, title and all, on that first send. This replaced an earlier "reuse the most recent blank conversation" scheme that tried to solve the same problem (repeated taps of New Chat piling up empty rows) a different way: that approach silently reused a conversation's stored model choice even after the user had switched their default model, which read as a bug. Not creating anything until there's real content removes the whole class of "blank leftover conversation" problem at the source instead of cleaning it up after the fact.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Reusing the most recent blank conversation on New Chat — built, then reverted once it produced the stale-model-choice bug described above</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D34</span><h3 class="d-title">Settings presents as a native modal sheet; Model Manager, About, and Delete Everything moved inside it</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">The sidebar's job is switching between chats — everything else (model management, app settings, privacy controls) is conceptually "a separate area," not another stop along the same chat-navigation path. Settings now opens via native-stack's <span class="term">presentation: 'pageSheet'</span> (real <span class="term">UIModalPresentationPageSheet</span>, not a hand-built animation): it covers most of the screen while the status bar and a sliver of the screen underneath stay visible, and Chat is preserved untouched beneath it rather than being torn down. An "X" button replaces the hamburger inside it, since there's no sidebar concept once you're in a modal layered on top of the app. Model Manager, About, and the "Delete Everything" action all moved from being separate sidebar entries into rows inside this sheet.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Keeping Model Manager and Settings as their own sidebar-triggered, hamburger-shown root screens (an earlier iteration of this same idea) — replaced once it became clear those aren't "chat navigation" the way switching conversations is</p>
+      </article>
+
+      <article class="decision" data-status="reverted">
+        <div class="decision-head"><span class="d-id">D35</span><h3 class="d-title">Built, then reverted: custom edge-swipe gestures to open/close the sidebar</h3><span class="pill pill-reverted">Reverted</span></div>
+        <p class="d-rationale">Implemented with React Native's core <span class="term">PanResponder</span> (deliberately avoiding <span class="term">react-native-gesture-handler</span>/<span class="term">reanimated</span> given the native-build risk already hit once this project) — a live-following edge-swipe-to-open and swipe-to-close, gated to only the sidebar-root screens so it wouldn't compete with iOS's own native swipe-back gesture on pushed screens. In practice the feel wasn't good enough and the user asked for it to be reverted back to tap-only (hamburger to open, backdrop tap to close). Kept as a backlog idea, not abandoned outright — worth another attempt later, possibly with a different gesture library or a more careful velocity/threshold tune.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Refining the PanResponder implementation further — reverted instead, on the reasoning that a mediocre custom gesture is worse than no gesture at all for something this central to navigation</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D40</span><h3 class="d-title">Conversation search added to the sidebar</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">A plain case-insensitive title filter shown once there's at least one conversation, sourced directly from competitive research (see the Locally AI entry under Competitive Research) rather than an assumed need — the sidebar had no way to find an old conversation once there were more than a handful.</p>
       </article>
     </section>
 
@@ -618,6 +677,8 @@
         <li>Multi-conversation SQLite storage matches, rather than exceeds, the bar serious competitors already clear.<span class="src">Sourced: PocketPal AI ships WatermelonDB (SQLite-backed); Private LLM lacked conversation history until a promised v2, and users complained directly about it</span></li>
         <li>Two apps in this exact category were pulled from the App Store with no public explanation available — worth reviewing Apple's current guidelines on downloadable model weights before submission, with a TestFlight fallback plan.<span class="src">Sourced: LLM Farm README ("temporarily unavailable" since Aug 2025), MLC-LLM GitHub issue #3235</span></li>
         <li>Cautionary case study: an app marketed as "local/private" where users report the local features are the unreliable ones and the paid cloud features are what actually works — the exact reputational trap a 100%-offline app can't afford, since there's no cloud fallback to soften a broken local feature.<span class="src">Sourced: Layla user reviews</span></li>
+        <li>User-commissioned competitive analysis (Enclave AI, Google Edge Gallery, Locally AI, PocketPal AI, and Claude) drove D38, D39, and D40 directly, and separately confirmed two things this app already does well. <strong>Adopted:</strong> a real, user-editable system prompt (all three of Enclave, Google Edge Gallery, and Locally AI expose one) and adjustable response length (PocketPal's "N Predict") became D38; Claude's incognito mode — taken further here, since this app's version never touches a server or a database at all rather than just skipping history — became D39; Locally AI's conversation search became D40. <strong>Confirmed as already ahead:</strong> this app's Advanced Settings (top-k/top-p/min-p/repeat-penalty steppers) already covers what Google Edge Gallery and PocketPal expose as raw sliders, and the Focused/Balanced/Creative temperature presets already match Locally AI's "precise → experimental" pattern. <strong>Explicitly rejected, not just deferred:</strong> PocketPal's configurable internet-search integration and Enclave's cloud-model subscription tier both directly contradict D09 (zero network calls except the model download) and D31 (the privacy-first reframing) — adopting either would undercut the app's actual differentiator, not extend it. <strong>Flagged, not started:</strong> file upload (mentioned by three of the five apps studied — Enclave, Google Edge Gallery, and Claude) and speech-to-text (Enclave, Claude) are both real gaps, but each needs a new native dependency this app doesn't have yet (a document picker; a speech-recognition library or custom native module) — deliberately not added in the same pass as everything else here, given the native-build risk already hit once this project (see D-series build notes on CocoaPods/deployment-target failures).<span class="src">Sourced: user-provided competitive-analysis document covering Enclave AI, Google Edge Gallery, Locally AI, PocketPal AI, and Claude</span></li>
+        <li>Locally AI (acquired by LM Studio, April 2026) validates a real answer to this app's own RAM ceiling (D23): its "LM Link" feature lets an iPhone offload inference to the user's own Mac over an encrypted point-to-point connection (<span class="term">tsnet</span>, a userspace Tailscale node, tunneled over WireGuard — no public endpoint, no port forwarding), so a phone that can't hold a 30B+ model can still use one running on a Mac that can. Two things keep it from being a drop-in privacy match for this app's stance rather than something to copy outright: (1) it requires creating and signing into an LM Studio account on both devices to broker the pairing — a third-party identity in the loop even though the model itself only ever runs on hardware the user owns and no conversation content touches LM Studio's servers; (2) the Mac has to be powered on and reachable for remote access to work at all — there's no offline fallback once you're relying on it, and reviewers note the expected trade of a loaded model idling in RAM against battery/thermal cost on the host machine. Multi-user support was also still immature as of mid-2026 (a second login on the same home network reportedly didn't work). Logged as a validated backlog idea, not a plan to build now: a LAN-only version of the same concept — discover and use a user-owned machine's own llama.cpp/LM Studio/Ollama server on the local network, with no account or third-party broker required — would extend this app's Best Quality ceiling without compromising the zero-account, zero-third-party-service stance D31 already committed to.<span class="src">Sourced: LM Studio's own LM Link docs and blog post, Tailscale's LM Link blog post, 9to5Mac, LM Studio's LM Link FAQ (GitHub)</span></li>
       </ul>
     </section>
 
@@ -685,7 +746,7 @@
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Decision Log · reflects the plan and setup state as of Sep 13, 2026 · living document, update as calls change.
+      Offline LLM Decision Log · reflects the plan and setup state as of Sep 16, 2026 · living document, update as calls change.
     </footer>
   </main>
 </div>

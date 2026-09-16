@@ -44,6 +44,17 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
     ON messages (conversation_id, created_at);
   `);
 
+  // Small scalar app settings (default model, sampling temperature, ...) —
+  // a plain key/value table rather than a new storage library, since D15
+  // already settled on SQLite here and none of these values are large
+  // enough to need anything more structured.
+  await db.executeSql(`
+    CREATE TABLE IF NOT EXISTS preferences (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
+  `);
+
   dbInstance = db;
   return db;
 }

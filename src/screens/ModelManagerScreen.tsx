@@ -1,14 +1,5 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  Alert,
-  FlatList,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Alert, FlatList, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { MODEL_CATALOG } from '../services/modelCatalog';
 import {
   checkRamHeadroom,
@@ -25,16 +16,18 @@ import {
   getSnapshot,
   subscribe,
 } from '../services/downloadQueue';
-import { createConversation } from '../services/conversationStore';
+import { getDefaultModelId, setDefaultModelId } from '../services/preferences';
 import { ModelListItem } from '../components/ModelListItem';
-import type { InstalledModel, ModelCatalogEntry, RootStackParamList } from '../types';
+import type { InstalledModel, ModelCatalogEntry } from '../types';
 
-type Navigation = NativeStackNavigationProp<RootStackParamList, 'ModelManager'>;
-
+// Downloading, deleting, and picking a default model live here. Starting a
+// new conversation does not — "New Chat" always starts from the default
+// model, with switching (before or after the first message) handled from
+// within Chat itself, not by browsing the catalog here.
 export function ModelManagerScreen() {
-  const navigation = useNavigation<Navigation>();
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [totalStorageBytes, setTotalStorageBytes] = useState(0);
+  const [defaultModelId, setDefaultModelIdState] = useState<string | null>(null);
 
   // Module-level state (see downloadQueue.ts) — this is what makes progress
   // survive leaving and returning to this screen, instead of resetting to
@@ -42,12 +35,14 @@ export function ModelManagerScreen() {
   const queue = useSyncExternalStore(subscribe, getSnapshot);
 
   const refresh = useCallback(async () => {
-    const [models, total] = await Promise.all([
+    const [models, total, defaultId] = await Promise.all([
       listInstalledModels(),
       getTotalStorageUsedBytes(),
+      getDefaultModelId(),
     ]);
     setInstalled(models);
     setTotalStorageBytes(total);
+    setDefaultModelIdState(defaultId);
   }, []);
 
   useEffect(() => {
@@ -119,12 +114,12 @@ export function ModelManagerScreen() {
     [refresh],
   );
 
-  const handleSelect = useCallback(
+  const handleSetDefault = useCallback(
     async (entry: ModelCatalogEntry) => {
-      const conversation = await createConversation(entry.id);
-      navigation.replace('Chat', { conversationId: conversation.id });
+      await setDefaultModelId(entry.id);
+      setDefaultModelIdState(entry.id);
     },
-    [navigation],
+    [],
   );
 
   return (
@@ -145,11 +140,12 @@ export function ModelManagerScreen() {
             active={queue.activeId === item.id}
             queued={queue.queuedIds.includes(item.id)}
             progressFraction={queue.activeId === item.id ? queue.activeProgress : 0}
+            isDefault={item.id === defaultModelId}
             onDownload={() => handleDownload(item)}
             onDelete={() => handleDelete(item)}
-            onSelect={() => handleSelect(item)}
             onCancelActive={() => handleCancelActive(item)}
             onCancelQueued={() => cancelQueued(item.id)}
+            onSetDefault={() => handleSetDefault(item)}
           />
         )}
         contentContainerStyle={styles.listContent}
