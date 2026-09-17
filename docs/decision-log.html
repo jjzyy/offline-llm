@@ -367,9 +367,9 @@
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>40</strong> decisions logged<br>
-      <strong>36</strong> decided · <strong>3</strong> deferred · <strong>1</strong> reverted<br>
-      Through Sep&nbsp;16, 2026
+      <strong>44</strong> decisions logged<br>
+      <strong>40</strong> decided · <strong>3</strong> deferred · <strong>1</strong> reverted<br>
+      Through Sep&nbsp;17, 2026
     </div>
   </nav>
 
@@ -542,6 +542,24 @@
         <div class="decision-head"><span class="d-id">D38</span><h3 class="d-title">User-editable system prompt, response length, and a real generation-info display</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
         <p class="d-rationale">Three settings additions sourced directly from competitive research (see Competitive Research below): the system prompt from D29 is now a plain editable text field in Settings rather than a fixed constant (an empty save falls back to the default rather than silently sending no system prompt at all, which would undo D29's mitigation); the previously-hardcoded 1024-token response cap moved to Advanced Settings as an adjustable value, with both the completion call and the prompt-budget math reading the same preference so they can't drift apart the way the original pair of hardcoded 512s once did; and a small "X.X tok/s" line now appears after each reply, using llama.cpp's own measured <code>predicted_per_second</code> timing rather than an estimate.</p>
       </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D41</span><h3 class="d-title">A real theme system (Quiet Graphite), and a corrected chat-bubble structure to match it</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Every screen previously hardcoded light-theme hex values directly in its own <code>StyleSheet.create</code> call — no shared tokens anywhere. Replaced with <code>src/theme/colors.ts</code> (a light and dark palette as named tokens: <code>background</code>, <code>surface</code>, <code>ink</code>, <code>accent</code>, etc.), a <code>useTheme()</code> hook, and a matching React Navigation theme so the native-stack header follows the same palette as the screens underneath it. Every styled component was rewritten from a static <code>StyleSheet.create({...})</code> to a <code>createStyles(colors)</code> factory called through <code>useMemo</code>. Appearance is user-togglable — Light / Dark / Auto, a small module-level store (<code>themePreferenceStore.ts</code>) backed by the same SQLite preferences table as everything else — from a segmented control in the sidebar, not just inherited from the OS.<br><br>The palette itself came out of a design-mockup pass (three style directions were drafted, then rejected as "too generic" — they used the classic filled-bubble-on-both-sides messaging-app pattern). The actual fix was structural, not just color: ChatGPT and Claude's own apps don't put a bubble on the assistant's side at all — plain text, no card — and only give the user's side a light, muted fill. <code>ChatBubble.tsx</code> was rewritten to match that pattern instead of copying generic chat-bubble UI.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Three unrelated style directions (a dark "Terminal Privacy" monospace look, a pastel "Soft Focus" look) — both dropped once the real problem was identified as structural (filled bubbles on both sides), not just palette choice</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D42</span><h3 class="d-title">On-device speech-to-text, with a native-source patch to actually enforce "on-device"</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">Flagged as a real gap in the Phase-21 competitive research and deliberately not built then, given the native-dependency risk. Added via <code>@dbkable/react-native-speech-to-text</code> (a thin TurboModule wrapper around iOS's own <code>Speech</code> framework, chosen specifically for New Architecture support after confirming <code>@react-native-voice/voice</code> — the older, more widely-known library — doesn't have it). Reading the library's actual Swift source before shipping it found it never sets <code>SFSpeechRecognitionRequest.requiresOnDeviceRecognition</code> — meaning it could silently fall back to Apple's servers for some languages/devices, which would quietly break this app's entire "nothing ever leaves the device" premise (D09, D31) for voice input specifically. Patched via <code>patch-package</code> (<code>patches/@dbkable+react-native-speech-to-text+1.2.2.patch</code>, reapplied automatically on every <code>npm install</code> via a <code>postinstall</code> script) to force <code>requiresOnDeviceRecognition = true</code> and check <code>supportsOnDeviceRecognition</code> up front, failing with a distinct, visible error rather than silently using the network.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span><code>@react-native-voice/voice</code> — the more established library, ruled out for lacking New Architecture support; shipping the chosen library's default (unpatched) behavior — rejected once its Swift source showed it doesn't guarantee on-device-only recognition</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D43</span><h3 class="d-title">File attachment scoped to plain text — PDF/Word deliberately deferred</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
+        <p class="d-rationale">The other gap flagged in Phase 21. Added via <code>@react-native-documents/picker</code> (the actively-maintained successor to the now-deprecated <code>react-native-document-picker</code>, confirmed New-Architecture-ready via its own codegen spec before installing) restricted to the <code>public.text</code> UTI, reading the picked file's content with <code>react-native-blob-util</code>'s existing <code>fs.readFile</code> — no new file-reading dependency needed, since that library was already in the project for model downloads. A single attachment is capped at 6,000 characters (~1,500 tokens) so it can't blow the smallest model's entire context budget on its own; its content is folded directly into the next message sent (not a separate message role), so it rides along with normal token counting and sliding-window pruning without <code>chatContext.ts</code> needing to know attachments exist at all.<br><br>Real document formats (PDF, Word) were explicitly scoped out rather than attempted: the one viable extraction library found (<code>expo-pdf-text-extract</code>) pulls in Expo's module-interop layer, a materially bigger and riskier addition to a bare React Native project than a plain TurboModule — flagged for the user rather than silently added.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span><code>expo-pdf-text-extract</code> for PDF support — deferred rather than added, given the Expo-module-interop dependency it would require in a non-Expo project; the deprecated <code>react-native-document-picker</code> — passed over for its actively-maintained, New-Architecture-ready successor</p>
+      </article>
     </section>
 
     <section class="group" id="storage">
@@ -615,6 +633,12 @@
       <article class="decision" data-status="decided">
         <div class="decision-head"><span class="d-id">D40</span><h3 class="d-title">Conversation search added to the sidebar</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
         <p class="d-rationale">A plain case-insensitive title filter shown once there's at least one conversation, sourced directly from competitive research (see the Locally AI entry under Competitive Research) rather than an assumed need — the sidebar had no way to find an old conversation once there were more than a handful.</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D44</span><h3 class="d-title">Sidebar polish, and a new full-screen AllChatsScreen once the drawer can't hold everything</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Several rounds of direct user feedback on the sidebar's actual feel, each with a specific reference point rather than a vague "make it nicer": search collapsed from an always-visible text field to a magnifying-glass icon that expands on tap (matching Claude's own drawer, which the user referenced directly with a screenshot); "New Chat" went from a full-width top button, to a static footer row, to its final shape — a floating dark pill (again matching a Claude screenshot the user provided) anchored to vertically align with the Settings row specifically, implemented by wrapping the Settings row in its own <code>position: 'relative'</code> container so the pill's <code>position: 'absolute'</code> offset is computed against that row's actual height rather than eyeballed against the whole footer block; the hand-built Settings gear icon grew from 4 teeth to 8 (4 axial + 4 diagonal) after the first version didn't read as a gear at its actual size.<br><br>The conversation list itself now collapses to the 8 most recent conversations plus an "All chats" row once there are more (only when not actively searching — a live filter always shows every match, since capping search results would read as broken, not tidy). "All chats" opens a new full-screen <code>AllChatsScreen</code>: a persistent (not icon-toggled) search field, the complete list, a "new chat" icon in the header's top-left, and — per explicit instruction — the sidebar-opening hamburger icon in the top-right instead of its usual left side, mirroring the swap from Chat's own header.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>A full-width top New Chat button (the original shape) and a static footer row (the first revision) — both replaced once screenshots of Claude's own app made clear what "floating" was actually supposed to mean</p>
       </article>
     </section>
 
@@ -746,7 +770,7 @@
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Decision Log · reflects the plan and setup state as of Sep 16, 2026 · living document, update as calls change.
+      Offline LLM Decision Log · reflects the plan and setup state as of Sep 17, 2026 · living document, update as calls change.
     </footer>
   </main>
 </div>

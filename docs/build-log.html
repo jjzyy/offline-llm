@@ -344,13 +344,15 @@
       <a href="#sidebar-rebuild">19. Sidebar-Centered Navigation</a>
       <a href="#model-switch-crash">20. Mid-Chat Model Switching, and a Crash</a>
       <a href="#research-batch">21. Competitive Research Batch</a>
+      <a href="#theming">22. Theming: Quiet Graphite</a>
+      <a href="#speech-file-sidebar">23. Speech-to-Text, File Upload, Sidebar</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>21</strong> phases logged<br>
-      <strong>15</strong> bugs found &amp; fixed<br>
+      <strong>23</strong> phases logged<br>
+      <strong>21</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
-      Through Sep&nbsp;13, 2026
+      Through Sep&nbsp;17, 2026
     </div>
   </nav>
 
@@ -842,6 +844,107 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="theming">
+      <div class="phase-eyebrow">The first item off the backlog's biggest open item</div>
+      <h2 class="phase-title">22. Theming: Quiet Graphite, Light/Dark/Auto</h2>
+      <p class="phase-intro">A real design pass first, then a full theming rewrite across every screen — and a genuine layout bug along the way that took two attempts to actually fix. Logged as <strong>D41</strong>.</p>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Three style directions, rejected, then a structural correction</h3>
+        <p>Drafted three visual directions as phone-frame mockups on a design canvas (a warm-neutral "Quiet Utility," a dark monospace "Terminal Privacy," a pastel "Soft Focus") — all three used a classic filled-bubble-on-both-sides layout, generic messaging-app convention. Rejected as "too generic," with the closest-liked direction named directly. The actual fix wasn't a new palette: ChatGPT and Claude's own apps don't put a bubble on the assistant's side at all — plain text, no card, only the user's side gets a light fill. Rebuilt the mockups on that corrected structure with three colorway variations (an evolved neutral "Quiet Graphite," a cool "Slate Cobalt," an organic "Stone Moss"), then added dark-mode companions for all three once the light versions were approved. Quiet Graphite was the one picked to actually ship.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Theme system built and applied everywhere</h3>
+        <p><code>src/theme/colors.ts</code> (light + dark token palettes), <code>useTheme()</code>, and a matching React Navigation theme so the native-stack header follows the same palette. Every one of the app's 12 styled files was rewritten from a static <code>StyleSheet.create({...})</code> to a <code>createStyles(colors)</code> factory called through <code>useMemo</code> — <code>ChatBubble</code>, <code>MessageInput</code>, <code>Sidebar</code>, <code>ConversationListItem</code>, <code>ModelListItem</code>, <code>RootNavigator</code>'s header buttons, and every screen. Appearance is user-togglable (Light/Dark/Auto) from a segmented control in the sidebar, backed by a small module-level store (<code>themePreferenceStore.ts</code>) over the same SQLite preferences table as everything else — <code>App.tsx</code> loads the persisted choice once at startup and feeds the same resolved theme into the status bar. Logged as <strong>D41</strong>.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-16</span><h3 class="bug-title">Assistant replies rendered as a blank square — no text at all</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User screenshots after the first build: every assistant reply showed only a small colored square (the new avatar mark) with no text next to it — reproducing on both a fresh send and an existing conversation reopened.</dd>
+          <dt>Diagnosis</dt><dd>Took two passes. First attempt: assumed an <code>alignItems: 'flex-start'</code> override on the message column was the cause and removed it — insufficient, the bug persisted, confirmed by the user's next screenshot. Second, correct diagnosis: the text column's <code>flex: 1</code> had nothing to divide, because nothing above it in the layout chain had a <em>definite</em> width — <code>maxWidth</code> alone only caps a width, it doesn't establish one. A flex child inside a row whose own width comes from content (not a definite value) collapses to zero in Yoga, which is exactly why only the fixed-size avatar square was ever visible.</dd>
+          <dt>Fix</dt><dd>Added <code>flex: 1</code> (not just <code>maxWidth</code>) to the message column itself, giving it a real width to claim from its row — everything downstream sized correctly once that existed. The avatar mark was removed shortly after per direct user request, simplifying the layout further.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-21</span><h3 class="bug-title">Dark mode: card and screen edges nearly invisible</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: hard to see where a card or screen edge was in Settings/Model Manager in dark mode.</dd>
+          <dt>Diagnosis</dt><dd>The original dark palette's <code>background</code>/<code>surface</code>/<code>border</code> steps were too close together (a ~3-per-channel jump) — fine in an isolated phone-frame mockup, not enough contrast on a real device.</dd>
+          <dt>Fix</dt><dd>Widened the steps to match roughly the scale iOS's own dark mode uses between <code>systemBackground</code> and <code>secondarySystemBackground</code>, rather than a subtle nudge.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="phase" id="speech-file-sidebar">
+      <div class="phase-eyebrow">Two new native dependencies, handled carefully, plus several rounds of sidebar feedback</div>
+      <h2 class="phase-title">23. Speech-to-Text, File Upload, and a Sidebar Overhaul</h2>
+      <p class="phase-intro">The two features flagged and deliberately deferred in Phase 21, finally built — plus a full-screen conversation browser and several rounds of direct feedback on the sidebar's feel. Logged as <strong>D42, D43, D44</strong>.</p>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">Speech-to-text, patched to actually stay on-device</h3>
+        <p>Checked New Architecture support before choosing a library — <code>@react-native-voice/voice</code>, the more established option, doesn't have it; <code>@dbkable/react-native-speech-to-text</code> does (a thin TurboModule wrapper around iOS's <code>Speech</code> framework). Read its Swift source directly before shipping it and found it never sets <code>requiresOnDeviceRecognition</code> — a real gap against this app's "nothing ever leaves the device" premise. Patched via <code>patch-package</code> (auto-reapplied on every install via a <code>postinstall</code> script) to force that flag and fail with a clear, distinct error rather than silently falling back to Apple's servers. A mic button in <code>MessageInput</code> fills the field live from partial transcripts, the same way iOS's own dictation button behaves (replacing content, not appending). Logged as <strong>D42</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">File upload, scoped to plain text</h3>
+        <p><code>@react-native-documents/picker</code> (the maintained successor to the deprecated <code>react-native-document-picker</code>, confirmed New-Architecture-ready via its own codegen spec), restricted to the <code>public.text</code> UTI. Reused <code>react-native-blob-util</code>'s existing <code>fs.readFile</code> to read the picked file's content — already a project dependency for model downloads, so no new file-reading library was needed. Capped at 6,000 characters so a single attachment can't blow the smallest model's context budget alone; folded into the next message sent rather than becoming a separate message role, so it rides along with normal pruning. PDF/Word extraction deliberately deferred — the one viable library found pulls in Expo's module-interop layer, a bigger dependency shift than felt right without checking first. Logged as <strong>D43</strong>.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-17</span><h3 class="bug-title">New Chat silently did nothing once a "New Chat" had become a real conversation</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: tapping "New Chat" from the sidebar sometimes just closed the sidebar and left the same existing conversation on screen, instead of starting a fresh one.</dd>
+          <dt>Diagnosis</dt><dd>The button's "already on a blank new chat, skip the reset" check read <code>getCurrentRoute().params.conversationId</code> — but Chat deliberately never writes its own conversationId back into route params once a "New Chat" becomes real from its first message (see D33). Once that happened, the check kept reading "still blank" indefinitely and silently skipped navigating.</dd>
+          <dt>Fix</dt><dd>First pass: made the button always reset, unconditionally — correct, but lost the "feels like sliding back, not a fresh screen" transition when genuinely already on a blank chat. Second pass, once that distinction was requested back: added <code>activeChatStore.ts</code>, a small live signal Chat pushes to on every <code>conversationId</code> change, and read that instead of route params — correct in both directions, since it can never go stale the way the params read could.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Three small input-bar fixes from direct feedback</h3>
+        <p>All three reported after using the rebuilt input bar:</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-18</span><h3 class="bug-title">Couldn't type while a reply was streaming</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>The message field was fully disabled during generation.</dd>
+          <dt>Diagnosis</dt><dd><code>editable={!isGenerating}</code> blocked typing entirely, when only <em>sending</em> was ever meant to be blocked — Send is already replaced by Stop during generation, so there was never a way to submit early regardless.</dd>
+          <dt>Fix</dt><dd>Removed the <code>editable</code> restriction; <code>handleSend</code>'s own <code>isGenerating</code> check already covers the actual requirement.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-19</span><h3 class="bug-title">A faint scrollbar showed in the message box even when empty</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported: a small scrollbar visible inside the input even with no content.</dd>
+          <dt>Diagnosis</dt><dd>A known iOS <code>UITextView</code> quirk: a multiline input capped with <code>maxHeight</code> can show a persistent scroll indicator regardless of how little content it holds.</dd>
+          <dt>Fix</dt><dd><code>scrollEnabled={false}</code> on the input — the documented workaround. Trade-off, noted rather than hidden: text that grows past <code>maxHeight</code> now clips instead of scrolling into view while typing further (nothing is lost from the actual value, just not all visible at once) — an acceptable cost for a chat input where messages rarely run that long.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-20</span><h3 class="bug-title">Keyboard stayed up when opening the sidebar</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>Tapping the hamburger icon while the keyboard was open left it on screen behind the sidebar.</dd>
+          <dt>Diagnosis</dt><dd>A native-stack header button press doesn't blur the focused <code>TextInput</code> the way tapping outside it normally does — <code>openSidebar()</code> alone never touched the keyboard.</dd>
+          <dt>Fix</dt><dd><code>Keyboard.dismiss()</code> added to the hamburger button's own press handler, before <code>openSidebar()</code>.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Sidebar polish through several rounds of screenshot-referenced feedback</h3>
+        <p>Search collapsed from an always-visible field to a magnifying-glass icon that expands on tap, matching a screenshot of Claude's own drawer the user provided directly. "New Chat" went through three shapes: a full-width top button (the original), a static footer row (first revision, rejected as "blocking an old conversation" when it had briefly been a floating element instead), and its final form — a floating dark pill, again matching a Claude screenshot, anchored to vertically align with the Settings row by wrapping that row in its own <code>position: 'relative'</code> container rather than eyeballing an offset against the whole footer. The hand-built Settings gear grew from 4 teeth to 8 once the first version didn't read as "the classic gearwheel" at its actual size. Logged as <strong>D44</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">AllChatsScreen: a full-screen conversation browser</h3>
+        <p>The sidebar's conversation list now collapses to the 8 most recent conversations plus an "All chats" row once there are more (only when not actively searching, so a live filter never looks artificially truncated). Tapping it opens a new full-screen <code>AllChatsScreen</code>: a persistent search field, the complete list, a "new chat" icon in the header's top-left, and the hamburger icon in the top-right — swapped from its usual left placement on Chat's own header, per explicit instruction. Logged as <strong>D44</strong>.</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -859,6 +962,11 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
             <tr><td class="round">Extended</td><td>User, physical iPhone</td><td>Balanced tier, sustained everyday use over multiple sessions</td><td class="result-pass">Passed — no crashes, no RAM warning shown, qualitatively less hallucination-prone than Fast &amp; Light</td></tr>
             <tr><td class="round">Extended</td><td>User, physical iPhone</td><td>Best Quality tier, RAM warning check</td><td class="result-pass">Passed — warning correctly shown, unlike Balanced</td></tr>
             <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Switching models back and forth quickly</td><td class="result-fail">Failed → Bug-14, Bug-15</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Theme rewrite: assistant replies after the rebuild</td><td class="result-fail">Failed → Bug-16 (took two fix attempts)</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Theme rewrite: dark mode card/screen contrast</td><td class="result-fail">Failed → Bug-21</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Speech-to-text native module: build + link under New Architecture</td><td class="result-pass">Passed — TurboModule linked cleanly, dictation works</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>File-upload native module: build + link, text-file attach flow</td><td class="result-pass">Passed</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Sidebar: New Chat button, search icon, keyboard dismiss, input bar</td><td class="result-fail">Failed → Bug-17, Bug-18, Bug-19, Bug-20</td></tr>
           </tbody>
         </table>
       </div>
@@ -869,20 +977,20 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       <h2 class="phase-title">Current Status</h2>
       <div class="entry" data-kind="win">
         <h3 class="entry-title">Proven end to end, now with sustained real-world use</h3>
-        <p>Model download (queued, cancellable), on-device inference across all three tiers, streaming replies, mid-chat model switching, incognito mode, conversation search, context-usage tracking, conversation persistence, auto-titling, a full Copy/Stop/Regenerate/Edit action set, and a Claude/ChatGPT-style sidebar all work — verified on the Simulator and a physical iPhone, including extended everyday use of the Balanced tier (no crashes, no RAM warning, qualitatively less hallucination-prone than Fast &amp; Light) and confirmation that the Best Quality tier's RAM warning correctly triggers where Balanced's doesn't.</p>
+        <p>Model download (queued, cancellable), on-device inference across all three tiers, streaming replies, mid-chat model switching, incognito mode, conversation search plus a full-screen "All chats" browser, context-usage tracking, conversation persistence, auto-titling, a full Copy/Stop/Regenerate/Edit action set, a Claude/ChatGPT-style sidebar, a light/dark/auto theme applied everywhere, on-device speech-to-text dictation, and text-file attachment all work — verified on the Simulator and a physical iPhone, including extended everyday use of the Balanced tier (no crashes, no RAM warning, qualitatively less hallucination-prone than Fast &amp; Light) and confirmation that the Best Quality tier's RAM warning correctly triggers where Balanced's doesn't.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>The Balanced and Best Quality tiers have real extended-use device testing now, but their exact compute-buffer sizes are still extrapolated, not measured (the Fast &amp; Light tier's 258.5&nbsp;MiB figure remains the only directly-measured data point behind D23's RAM formula). The v1.1 summarization fast-follow (D13) hasn't been started. Dark mode / appearance settings — flagged as "quite important" — hasn't been started; every screen currently hardcodes light-theme colors, so this is a real theming pass across roughly 15 files, not a toggle. File upload and speech-to-text are scoped but deliberately not started, since both need a new native dependency (see Phase 21).</p>
+        <p>The Balanced and Best Quality tiers have real extended-use device testing now, but their exact compute-buffer sizes are still extrapolated, not measured (the Fast &amp; Light tier's 258.5&nbsp;MiB figure remains the only directly-measured data point behind D23's RAM formula). The v1.1 summarization fast-follow (D13) hasn't been started. File upload only covers plain-text-like files — PDF and Word extraction were deliberately scoped out (see D43) rather than pulling in an Expo-module-interop dependency without checking first.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Backlog</h3>
-        <p>Capabilities raised and deliberately deferred: <strong>Face ID/passcode app lock</strong> (the Settings row exists, honestly marked "Coming soon" rather than shipping a toggle that doesn't actually enforce anything — needs a native biometrics library); <strong>dark mode / appearance settings</strong>; <strong>file upload</strong> and <strong>speech-to-text</strong> (both need a new native dependency); <strong>edge-swipe gestures</strong> for the sidebar (built once, reverted — see Phase 19's REVERT-01 — worth another attempt later, possibly with a different approach); a <strong>LAN-only compute-offload</strong> feature inspired by Locally AI's LM Link, extending the Best Quality ceiling without needing a third-party account (see the Decision Log's Competitive Research); and <strong>Siri Shortcuts / App Intents</strong> integration. Two items explicitly considered and rejected, not just deferred: internet search integration and a cloud-model subscription tier — both directly contradict D09 and D31's privacy-first positioning.</p>
+        <p>Capabilities raised and deliberately deferred: <strong>Face ID/passcode app lock</strong> (the Settings row exists, honestly marked "Coming soon" rather than shipping a toggle that doesn't actually enforce anything — needs a native biometrics library); <strong>PDF/Word attachment support</strong> (needs an Expo-module-interop dependency — see D43); <strong>edge-swipe gestures</strong> for the sidebar (built once, reverted — see Phase 19's REVERT-01 — worth another attempt later, possibly with a different approach); a <strong>LAN-only compute-offload</strong> feature inspired by Locally AI's LM Link, extending the Best Quality ceiling without needing a third-party account (see the Decision Log's Competitive Research); and <strong>Siri Shortcuts / App Intents</strong> integration. Two items explicitly considered and rejected, not just deferred: internet search integration and a cloud-model subscription tier — both directly contradict D09 and D31's privacy-first positioning.</p>
       </div>
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Build Log · reflects the build through Sep 16, 2026 · living document, appended to as the build continues.
+      Offline LLM Build Log · reflects the build through Sep 17, 2026 · living document, appended to as the build continues.
     </footer>
   </main>
 </div>
