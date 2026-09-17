@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Alert, FlatList, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { MODEL_CATALOG } from '../services/modelCatalog';
 import {
@@ -18,6 +18,8 @@ import {
 } from '../services/downloadQueue';
 import { getDefaultModelId, setDefaultModelId } from '../services/preferences';
 import { ModelListItem } from '../components/ModelListItem';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 import type { InstalledModel, ModelCatalogEntry } from '../types';
 
 // Downloading, deleting, and picking a default model live here. Starting a
@@ -25,6 +27,8 @@ import type { InstalledModel, ModelCatalogEntry } from '../types';
 // model, with switching (before or after the first message) handled from
 // within Chat itself, not by browsing the catalog here.
 export function ModelManagerScreen() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [totalStorageBytes, setTotalStorageBytes] = useState(0);
   const [defaultModelId, setDefaultModelIdState] = useState<string | null>(null);
@@ -154,23 +158,24 @@ export function ModelManagerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F3F4F6',
-  },
-  storageBanner: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E7EB',
-  },
-  storageText: {
-    fontSize: 13,
-    color: '#6B7280',
-  },
-  listContent: {
-    paddingVertical: 8,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    storageBanner: {
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      backgroundColor: colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    storageText: {
+      fontSize: 13,
+      color: colors.textSecondary,
+    },
+    listContent: {
+      paddingVertical: 8,
+    },
+  });

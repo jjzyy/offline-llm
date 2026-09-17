@@ -130,3 +130,20 @@ export async function getMaxResponseTokens(): Promise<number> {
 export async function setMaxResponseTokens(value: number): Promise<void> {
   await setPreference(MAX_RESPONSE_TOKENS_KEY, String(Math.round(value)));
 }
+
+// 'system' (the default) follows the OS appearance setting via
+// useColorScheme(); 'light'/'dark' pins the app regardless of it. Read
+// through themePreferenceStore.ts for the reactive, render-safe version of
+// this — screens shouldn't await this directly.
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+const THEME_PREFERENCE_KEY = 'themePreference';
+
+export async function getThemePreference(): Promise<ThemePreference> {
+  const value = await getPreference(THEME_PREFERENCE_KEY);
+  return value === 'light' || value === 'dark' ? value : 'system';
+}
+
+export async function setThemePreference(value: ThemePreference): Promise<void> {
+  await setPreference(THEME_PREFERENCE_KEY, value);
+}

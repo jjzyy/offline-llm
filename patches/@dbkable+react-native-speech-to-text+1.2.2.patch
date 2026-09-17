@@ -1,0 +1,29 @@
+diff --git a/node_modules/@dbkable/react-native-speech-to-text/ios/SpeechToText.swift b/node_modules/@dbkable/react-native-speech-to-text/ios/SpeechToText.swift
+index 3389c54..fd34983 100644
+--- a/node_modules/@dbkable/react-native-speech-to-text/ios/SpeechToText.swift
++++ b/node_modules/@dbkable/react-native-speech-to-text/ios/SpeechToText.swift
+@@ -73,6 +73,16 @@ public class SpeechToTextImpl: NSObject {
+       return
+     }
+ 
++    // Patched (see patches/@dbkable+react-native-speech-to-text+1.2.2.patch):
++    // this app promises audio never leaves the device, so on-device
++    // recognition isn't an optional nicety here — fail loudly with a
++    // distinct error code when this locale/device can't do it, rather than
++    // silently letting SFSpeechRecognizer fall back to Apple's servers.
++    guard speechRecognizer.supportsOnDeviceRecognition else {
++      reject("ON_DEVICE_NOT_SUPPORTED", "On-device speech recognition isn't available for this language on this device", nil)
++      return
++    }
++
+     do {
+       let audioSession = AVAudioSession.sharedInstance()
+       savedAudioSession = (audioSession.category, audioSession.mode)
+@@ -84,6 +94,7 @@ public class SpeechToTextImpl: NSObject {
+         reject("REQUEST_FAILED", "Unable to create recognition request", nil)
+         return
+       }
++      recognitionRequest.requiresOnDeviceRecognition = true
+ 
+       recognitionRequest.shouldReportPartialResults = true
+ 

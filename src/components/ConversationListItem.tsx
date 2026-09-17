@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { Conversation } from '../types';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 
 export function ConversationListItem({
   conversation,
@@ -11,6 +13,8 @@ export function ConversationListItem({
   onPress: () => void;
   onLongPress: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const date = new Date(conversation.updatedAt);
   const dateLabel = date.toLocaleDateString(undefined, {
     month: 'short',
@@ -29,28 +33,29 @@ export function ConversationListItem({
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E7EB',
-    backgroundColor: '#FFFFFF',
-  },
-  textColumn: {
-    flex: 1,
-    marginRight: 8,
-  },
-  title: {
-    fontSize: 16,
-    color: '#111827',
-    fontWeight: '500',
-  },
-  date: {
-    fontSize: 13,
-    color: '#9CA3AF',
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.background,
+    },
+    textColumn: {
+      flex: 1,
+      marginRight: 8,
+    },
+    title: {
+      fontSize: 16,
+      color: colors.ink,
+      fontWeight: '500',
+    },
+    date: {
+      fontSize: 13,
+      color: colors.textMuted,
+    },
+  });

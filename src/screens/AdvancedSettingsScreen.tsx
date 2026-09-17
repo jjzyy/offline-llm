@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   DEFAULT_MAX_RESPONSE_TOKENS,
@@ -9,6 +9,8 @@ import {
   setSamplingParam,
   type SamplingParams,
 } from '../services/preferences';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 
 const MAX_RESPONSE_TOKENS_MIN = 128;
 const MAX_RESPONSE_TOKENS_MAX = 4096;
@@ -87,6 +89,8 @@ const FIELDS: FieldConfig[] = [
 ];
 
 export function AdvancedSettingsScreen() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [sampling, setSampling] = useState<SamplingParams>(DEFAULT_SAMPLING);
   const [maxResponseTokens, setMaxResponseTokensState] = useState(DEFAULT_MAX_RESPONSE_TOKENS);
 
@@ -199,94 +203,95 @@ function round(value: number, decimals: number): number {
   return Math.round(value * factor) / factor;
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#F3F4F6',
-  },
-  content: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 32,
-  },
-  intro: {
-    fontSize: 13,
-    color: '#6B7280',
-    lineHeight: 18,
-    marginBottom: 16,
-  },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#9CA3AF',
-    marginBottom: 8,
-    marginTop: 20,
-  },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E7EB',
-    paddingHorizontal: 14,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: '#E5E7EB',
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-  },
-  fieldTextColumn: {
-    flex: 1,
-    marginRight: 12,
-  },
-  fieldLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 2,
-  },
-  fieldDescription: {
-    fontSize: 12,
-    color: '#9CA3AF',
-    lineHeight: 16,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  stepperButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#D1D5DB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperButtonText: {
-    fontSize: 16,
-    color: '#374151',
-    fontWeight: '600',
-  },
-  stepperValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
-    width: 44,
-    textAlign: 'center',
-  },
-  resetButton: {
-    marginTop: 16,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  resetButtonText: {
-    fontSize: 14,
-    color: '#2F6FED',
-    fontWeight: '600',
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    content: {
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 32,
+    },
+    intro: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      lineHeight: 18,
+      marginBottom: 16,
+    },
+    sectionHeading: {
+      fontSize: 12,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      color: colors.textMuted,
+      marginBottom: 8,
+      marginTop: 20,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      paddingHorizontal: 14,
+    },
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+    },
+    fieldRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingVertical: 14,
+    },
+    fieldTextColumn: {
+      flex: 1,
+      marginRight: 12,
+    },
+    fieldLabel: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.ink,
+      marginBottom: 2,
+    },
+    fieldDescription: {
+      fontSize: 12,
+      color: colors.textMuted,
+      lineHeight: 16,
+    },
+    stepper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    stepperButton: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepperButtonText: {
+      fontSize: 16,
+      color: colors.textSecondary,
+      fontWeight: '600',
+    },
+    stepperValue: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.ink,
+      width: 44,
+      textAlign: 'center',
+    },
+    resetButton: {
+      marginTop: 16,
+      alignItems: 'center',
+      paddingVertical: 10,
+    },
+    resetButtonText: {
+      fontSize: 14,
+      color: colors.ink,
+      fontWeight: '600',
+    },
+  });

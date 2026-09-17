@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { ModelCatalogEntry } from '../types';
 import { formatBytes } from '../services/modelStore';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 
 export function ModelListItem({
   entry,
@@ -28,6 +30,9 @@ export function ModelListItem({
   onCancelQueued: () => void;
   onSetDefault: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
@@ -88,128 +93,129 @@ export function ModelListItem({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 14,
-    marginHorizontal: 12,
-    marginVertical: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E7EB',
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  tierLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#2F6FED',
-  },
-  size: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  name: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
-  },
-  tradeoff: {
-    fontSize: 13,
-    color: '#6B7280',
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  defaultBadge: {
-    fontSize: 12,
-    color: '#2F6FED',
-    fontWeight: '600',
-    marginBottom: 10,
-  },
-  setDefaultLink: {
-    fontSize: 12,
-    color: '#6B7280',
-    textDecorationLine: 'underline',
-    marginBottom: 10,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#E5E7EB',
-    overflow: 'hidden',
-    marginBottom: 10,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#2F6FED',
-  },
-  actionsRow: {
-    flexDirection: 'row',
-  },
-  primaryButton: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#2F6FED',
-    alignItems: 'center',
-  },
-  primaryButtonDisabled: {
-    backgroundColor: '#A9C1F5',
-  },
-  primaryButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  queuedButton: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#E5E7EB',
-    alignItems: 'center',
-  },
-  queuedButtonText: {
-    color: '#6B7280',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  outlineButton: {
-    marginLeft: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#EF4444',
-  },
-  outlineButtonFull: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#EF4444',
-    alignItems: 'center',
-  },
-  outlineButtonText: {
-    color: '#EF4444',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  outlineButtonNeutral: {
-    marginLeft: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#9CA3AF',
-  },
-  outlineButtonNeutralText: {
-    color: '#6B7280',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      padding: 14,
+      marginHorizontal: 12,
+      marginVertical: 6,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 4,
+    },
+    tierLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      color: colors.ink,
+    },
+    size: {
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    name: {
+      fontSize: 17,
+      fontWeight: '600',
+      color: colors.ink,
+      marginBottom: 4,
+    },
+    tradeoff: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      lineHeight: 18,
+      marginBottom: 10,
+    },
+    defaultBadge: {
+      fontSize: 12,
+      color: colors.ink,
+      fontWeight: '600',
+      marginBottom: 10,
+    },
+    setDefaultLink: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      textDecorationLine: 'underline',
+      marginBottom: 10,
+    },
+    progressTrack: {
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.surfaceMuted,
+      overflow: 'hidden',
+      marginBottom: 10,
+    },
+    progressFill: {
+      height: '100%',
+      backgroundColor: colors.accent,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+    },
+    primaryButton: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+    },
+    primaryButtonDisabled: {
+      opacity: 0.5,
+    },
+    primaryButtonText: {
+      color: colors.accentText,
+      fontWeight: '600',
+      fontSize: 14,
+    },
+    queuedButton: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+    },
+    queuedButtonText: {
+      color: colors.textSecondary,
+      fontWeight: '600',
+      fontSize: 14,
+    },
+    outlineButton: {
+      marginLeft: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.danger,
+    },
+    outlineButtonFull: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.danger,
+      alignItems: 'center',
+    },
+    outlineButtonText: {
+      color: colors.danger,
+      fontWeight: '600',
+      fontSize: 14,
+    },
+    outlineButtonNeutral: {
+      marginLeft: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderMuted,
+    },
+    outlineButtonNeutralText: {
+      color: colors.textSecondary,
+      fontWeight: '600',
+      fontSize: 14,
+    },
+  });

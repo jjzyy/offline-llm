@@ -4,17 +4,23 @@
  * @format
  */
 
-import React from 'react';
-import { StatusBar, useColorScheme } from 'react-native';
+import React, { useEffect } from 'react';
+import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from './src/navigation/RootNavigator';
+import { useTheme } from './src/theme/useTheme';
+import { initThemePreference } from './src/services/themePreferenceStore';
 
 function App() {
-  const isDarkMode = useColorScheme() === 'dark';
+  const { isDark } = useTheme();
+
+  useEffect(() => {
+    initThemePreference();
+  }, []);
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <RootNavigator />
     </SafeAreaProvider>
   );

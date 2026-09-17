@@ -1,7 +1,12 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { SafeAreaView, ScrollView, StyleSheet, Text } from 'react-native';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 
 export function AboutScreen() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -41,31 +46,32 @@ export function AboutScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 16,
-  },
-  heading: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#111827',
-    marginTop: 20,
-    marginBottom: 6,
-  },
-  paragraph: {
-    fontSize: 14,
-    color: '#374151',
-    lineHeight: 21,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    content: {
+      paddingHorizontal: 20,
+      paddingVertical: 20,
+    },
+    title: {
+      fontSize: 24,
+      fontWeight: '700',
+      color: colors.inkStrong,
+      marginBottom: 16,
+    },
+    heading: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.inkStrong,
+      marginTop: 20,
+      marginBottom: 6,
+    },
+    paragraph: {
+      fontSize: 14,
+      color: colors.textSecondary,
+      lineHeight: 21,
+    },
+  });

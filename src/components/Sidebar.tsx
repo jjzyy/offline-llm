@@ -18,26 +18,57 @@ import {
   getSnapshot as getQueueSnapshot,
   subscribe as subscribeQueue,
 } from '../services/downloadQueue';
+import {
+  getSnapshot as getThemePreferenceSnapshot,
+  setThemePreference,
+  subscribe as subscribeThemePreference,
+} from '../services/themePreferenceStore';
+import {
+  getSnapshot as getActiveChatSnapshot,
+  subscribe as subscribeActiveChat,
+} from '../services/activeChatStore';
 import { navigationRef } from '../navigation/navigationRef';
 import { ConversationListItem } from './ConversationListItem';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
+import type { ThemePreference } from '../services/preferences';
 import type { Conversation } from '../types';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const PANEL_WIDTH = Math.min(320, SCREEN_WIDTH * 0.84);
+// Above this, the drawer collapses to the most recent conversations plus
+// an "All chats" row rather than growing the list indefinitely — browsing
+// the complete history is what AllChatsScreen is for. Only applies to the
+// unfiltered view; an active search always shows every match.
+const VISIBLE_CONVERSATION_LIMIT = 8;
+
+const APPEARANCE_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'Auto' },
+];
 
 export function Sidebar() {
   const { open } = useSyncExternalStore(subscribe, getSnapshot);
   const queue = useSyncExternalStore(subscribeQueue, getQueueSnapshot);
+  const themePreference = useSyncExternalStore(subscribeThemePreference, getThemePreferenceSnapshot);
+  const { isBlankNewChat } = useSyncExternalStore(subscribeActiveChat, getActiveChatSnapshot);
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const translateX = useRef(new Animated.Value(-PANEL_WIDTH)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // Clears whenever the sidebar closes, so reopening it never surfaces a
-  // stale filter from a previous session of browsing.
+  // stale filter (or an open search field) from a previous session of
+  // browsing.
   useEffect(() => {
     if (!open) {
+      setSearchActive(false);
       setSearchQuery('');
     }
   }, [open]);
@@ -49,6 +80,11 @@ export function Sidebar() {
     }
     return conversations.filter(c => c.title.toLowerCase().includes(query));
   }, [conversations, searchQuery]);
+
+  const isCollapsed = !searchQuery.trim() && filteredConversations.length > VISIBLE_CONVERSATION_LIMIT;
+  const visibleConversations = isCollapsed
+    ? filteredConversations.slice(0, VISIBLE_CONVERSATION_LIMIT)
+    : filteredConversations;
 
   useEffect(() => {
     Animated.timing(translateX, {
@@ -73,6 +109,24 @@ export function Sidebar() {
     }
   }, [open, refreshConversations]);
 
+  const handleToggleSearch = useCallback(() => {
+    setSearchActive(prev => {
+      const next = !prev;
+      if (!next) {
+        setSearchQuery('');
+      }
+      return next;
+    });
+  }, []);
+
+  // Fires once the search field has actually mounted (searchActive just
+  // flipped true) rather than racing its own state update.
+  useEffect(() => {
+    if (searchActive) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }, [searchActive]);
+
   const resetToChat = useCallback((conversationId: string) => {
     closeSidebar();
     navigationRef.current?.reset({
@@ -93,22 +147,26 @@ export function Sidebar() {
   // the database at all until an actual message is sent. If a non-default
   // model is wanted, that's a switch from within that same landing view,
   // not a separate picker step.
+  //
+  // isBlankNewChat comes from activeChatStore, which ChatScreen keeps live
+  // as its own conversationId changes — not from route params. An earlier
+  // version read `getCurrentRoute().params.conversationId` for this same
+  // check, which goes stale the moment a "New Chat" becomes a real
+  // conversation (ChatScreen never writes that back into route params —
+  // see its routeConversationId comment), so it kept reading "still blank"
+  // long after that stopped being true and silently skipped navigating.
+  // This reads live state instead, so it's safe to skip the reset again:
+  // already being on the blank landing view means there's nowhere to
+  // navigate to, so this just closes the sidebar and lets that read as
+  // "sliding back" rather than playing a full reset transition over a
+  // screen that isn't actually changing.
   const handleNewChat = useCallback(() => {
-    const currentRoute = navigationRef.current?.getCurrentRoute();
-    const alreadyOnNewChat =
-      currentRoute?.name === 'Chat' &&
-      !(currentRoute.params as { conversationId?: string } | undefined)?.conversationId;
-
     closeSidebar();
-    // Already there — don't reset. A reset would tear down and rebuild the
-    // screen from scratch, discarding any in-memory state (most
-    // noticeably: a model switched away from the default) and forcing a
-    // pointless reload of the very model that's already loaded.
-    if (alreadyOnNewChat) {
+    if (isBlankNewChat) {
       return;
     }
     navigationRef.current?.reset({ index: 0, routes: [{ name: 'Chat', params: {} }] });
-  }, []);
+  }, [isBlankNewChat]);
 
   const handleDelete = useCallback(
     (conversation: Conversation) => {
@@ -178,6 +236,14 @@ export function Sidebar() {
     navigationRef.current?.navigate('Settings');
   }, []);
 
+  // A plain push (not a modal sheet like Settings) — browsing the full
+  // conversation history is an extension of the sidebar's own job
+  // (switching between chats), not a separate area the way Settings is.
+  const handleOpenAllChats = useCallback(() => {
+    closeSidebar();
+    navigationRef.current?.navigate('AllChats');
+  }, []);
+
   return (
     <>
       <Animated.View
@@ -194,10 +260,28 @@ export function Sidebar() {
           { width: PANEL_WIDTH, paddingTop: insets.top, transform: [{ translateX }] },
         ]}
       >
-        <TouchableOpacity style={styles.newChatButton} onPress={handleNewChat}>
-          <View style={styles.newChatIcon} />
-          <Text style={styles.newChatText}>New Chat</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRow}>
+          <Text style={styles.sectionLabel}>Conversations</Text>
+          <TouchableOpacity style={styles.searchToggle} onPress={handleToggleSearch} hitSlop={8}>
+            {searchActive ? (
+              <CloseIcon colors={colors} />
+            ) : (
+              <SearchIcon colors={colors} />
+            )}
+          </TouchableOpacity>
+        </View>
+        {searchActive ? (
+          <TextInput
+            ref={searchInputRef}
+            style={styles.searchInput}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search conversations"
+            placeholderTextColor={colors.placeholder}
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+          />
+        ) : null}
 
         {queue.activeId ? (
           <View style={styles.downloadBanner}>
@@ -207,143 +291,450 @@ export function Sidebar() {
           </View>
         ) : null}
 
-        <Text style={styles.sectionLabel}>Conversations</Text>
-        {conversations.length > 0 ? (
-          <TextInput
-            style={styles.searchInput}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search conversations"
-            placeholderTextColor="#9CA3AF"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
+        <View style={styles.listArea}>
+          <FlatList
+            data={visibleConversations}
+            keyExtractor={item => item.id}
+            renderItem={({ item }) => (
+              <ConversationListItem
+                conversation={item}
+                onPress={() => handleSelectConversation(item)}
+                onLongPress={() => handleLongPressConversation(item)}
+              />
+            )}
+            ListEmptyComponent={
+              <Text style={styles.emptyText}>
+                {searchQuery ? 'No matching conversations.' : 'No conversations yet.'}
+              </Text>
+            }
+            ListFooterComponent={
+              isCollapsed ? (
+                <TouchableOpacity style={styles.allChatsRow} onPress={handleOpenAllChats}>
+                  <Text style={styles.allChatsRowText}>All chats</Text>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+              ) : undefined
+            }
+            style={styles.conversationList}
+            keyboardShouldPersistTaps="handled"
           />
-        ) : null}
-        <FlatList
-          data={filteredConversations}
-          keyExtractor={item => item.id}
-          renderItem={({ item }) => (
-            <ConversationListItem
-              conversation={item}
-              onPress={() => handleSelectConversation(item)}
-              onLongPress={() => handleLongPressConversation(item)}
-            />
-          )}
-          ListEmptyComponent={
-            <Text style={styles.emptyText}>
-              {searchQuery ? 'No matching conversations.' : 'No conversations yet.'}
-            </Text>
-          }
-          style={styles.conversationList}
-          keyboardShouldPersistTaps="handled"
-        />
+        </View>
 
         <View style={[styles.bottomOptions, { paddingBottom: Math.max(8, insets.bottom) }]}>
-          <SidebarRow label="Settings" onPress={handleOpenSettings} />
+          <View style={styles.appearanceRow}>
+            <Text style={styles.appearanceLabel}>Appearance</Text>
+            <View style={styles.appearanceSegments}>
+              {APPEARANCE_OPTIONS.map(option => {
+                const selected = option.value === themePreference;
+                return (
+                  <TouchableOpacity
+                    key={option.value}
+                    style={[styles.appearanceSegment, selected && styles.appearanceSegmentSelected]}
+                    onPress={() => setThemePreference(option.value)}
+                  >
+                    <Text
+                      style={[
+                        styles.appearanceSegmentText,
+                        selected && styles.appearanceSegmentTextSelected,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.settingsRowWrapper}>
+            <TouchableOpacity style={styles.optionRow} onPress={handleOpenSettings}>
+              <View style={styles.optionIconBadge}>
+                <GearIcon colors={colors} />
+              </View>
+              <Text style={styles.optionRowText}>Settings</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.newChatFab} onPress={handleNewChat}>
+              <PlusIcon colors={colors} />
+              <Text style={styles.newChatFabText}>New chat</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </Animated.View>
     </>
   );
 }
 
-function SidebarRow({ label, onPress }: { label: string; onPress: () => void }) {
+function SearchIcon({ colors }: { colors: ThemeColors }) {
   return (
-    <TouchableOpacity style={styles.optionRow} onPress={onPress}>
-      <Text style={styles.optionRowText}>{label}</Text>
-    </TouchableOpacity>
+    <View style={iconStyles.searchIcon}>
+      <View style={[iconStyles.searchGlass, { borderColor: colors.textSecondary }]} />
+      <View style={[iconStyles.searchHandle, { backgroundColor: colors.textSecondary }]} />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    zIndex: 10,
+function CloseIcon({ colors }: { colors: ThemeColors }) {
+  return (
+    <View style={iconStyles.closeIcon}>
+      <View
+        style={[
+          iconStyles.closeLine,
+          { backgroundColor: colors.textSecondary, transform: [{ rotate: '45deg' }] },
+        ]}
+      />
+      <View
+        style={[
+          iconStyles.closeLine,
+          { backgroundColor: colors.textSecondary, transform: [{ rotate: '-45deg' }] },
+        ]}
+      />
+    </View>
+  );
+}
+
+function PlusIcon({ colors }: { colors: ThemeColors }) {
+  return (
+    <View style={iconStyles.plusIcon}>
+      <View style={[iconStyles.plusBar, iconStyles.plusBarHorizontal, { backgroundColor: colors.accentText }]} />
+      <View style={[iconStyles.plusBar, iconStyles.plusBarVertical, { backgroundColor: colors.accentText }]} />
+    </View>
+  );
+}
+
+// Eight teeth (four axial + four diagonal) around a ringed hub — reads as
+// an actual gearwheel silhouette rather than the four-tooth version, which
+// was too sparse to register as "gear" at this size.
+function GearIcon({ colors }: { colors: ThemeColors }) {
+  return (
+    <View style={iconStyles.gearIcon}>
+      <View style={[iconStyles.gearToothTop, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothBottom, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothLeft, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothRight, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothNE, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothNW, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothSE, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearToothSW, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.gearRing, { borderColor: colors.ink }]} />
+      <View style={[iconStyles.gearHub, { backgroundColor: colors.ink }]} />
+    </View>
+  );
+}
+
+const iconStyles = StyleSheet.create({
+  searchIcon: {
+    width: 18,
+    height: 18,
   },
-  panel: {
+  searchGlass: {
     position: 'absolute',
     top: 0,
-    bottom: 0,
     left: 0,
-    backgroundColor: '#FFFFFF',
-    zIndex: 11,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: '#E5E7EB',
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 1.6,
   },
-  newChatButton: {
-    flexDirection: 'row',
+  // Starts right at the glass's outer edge (not deep inside it — that
+  // read as the handle poking through the ring rather than meeting it)
+  // and runs out to the icon box's bottom-right corner.
+  searchHandle: {
+    position: 'absolute',
+    left: 7.1,
+    top: 11.7,
+    width: 11,
+    height: 1.8,
+    borderRadius: 1,
+    transform: [{ rotate: '45deg' }],
+  },
+  closeIcon: {
+    width: 16,
+    height: 16,
     alignItems: 'center',
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#2F6FED',
+    justifyContent: 'center',
   },
-  newChatIcon: {
+  closeLine: {
+    position: 'absolute',
+    width: 14,
+    height: 1.6,
+    borderRadius: 1,
+  },
+  plusIcon: {
     width: 14,
     height: 14,
-    marginRight: 8,
-    borderRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  plusBar: {
+    position: 'absolute',
+    borderRadius: 1,
+  },
+  plusBarHorizontal: {
+    width: 14,
+    height: 1.8,
+  },
+  plusBarVertical: {
+    width: 1.8,
+    height: 14,
+  },
+  gearIcon: {
+    width: 16,
+    height: 16,
+  },
+  gearRing: {
+    position: 'absolute',
+    left: 3,
+    top: 3,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     borderWidth: 1.6,
-    borderColor: '#FFFFFF',
   },
-  newChatText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 15,
+  gearHub: {
+    position: 'absolute',
+    left: 6.5,
+    top: 6.5,
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
   },
-  downloadBanner: {
-    marginHorizontal: 16,
-    marginBottom: 8,
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF',
+  gearToothTop: {
+    position: 'absolute',
+    left: 7,
+    top: 0,
+    width: 2,
+    height: 3,
+    borderRadius: 1,
   },
-  downloadBannerText: {
-    fontSize: 12,
-    color: '#2F6FED',
+  gearToothBottom: {
+    position: 'absolute',
+    left: 7,
+    top: 13,
+    width: 2,
+    height: 3,
+    borderRadius: 1,
   },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    color: '#9CA3AF',
-    marginHorizontal: 16,
-    marginBottom: 4,
-    marginTop: 4,
+  gearToothLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 7,
+    width: 3,
+    height: 2,
+    borderRadius: 1,
   },
-  searchInput: {
-    marginHorizontal: 16,
-    marginBottom: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 9,
-    backgroundColor: '#F3F4F6',
-    fontSize: 14,
-    color: '#111827',
+  gearToothRight: {
+    position: 'absolute',
+    left: 13,
+    top: 7,
+    width: 3,
+    height: 2,
+    borderRadius: 1,
   },
-  conversationList: {
-    flex: 1,
+  gearToothNE: {
+    position: 'absolute',
+    left: 12.2,
+    top: 2.2,
+    width: 2.4,
+    height: 2.4,
+    borderRadius: 0.6,
+    transform: [{ rotate: '45deg' }],
   },
-  emptyText: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 13,
-    color: '#9CA3AF',
+  gearToothNW: {
+    position: 'absolute',
+    left: 1.4,
+    top: 2.2,
+    width: 2.4,
+    height: 2.4,
+    borderRadius: 0.6,
+    transform: [{ rotate: '45deg' }],
   },
-  bottomOptions: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E7EB',
-    paddingTop: 6,
+  gearToothSE: {
+    position: 'absolute',
+    left: 12.2,
+    top: 11.4,
+    width: 2.4,
+    height: 2.4,
+    borderRadius: 0.6,
+    transform: [{ rotate: '45deg' }],
   },
-  optionRow: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-  },
-  optionRowText: {
-    fontSize: 15,
-    color: '#111827',
+  gearToothSW: {
+    position: 'absolute',
+    left: 1.4,
+    top: 11.4,
+    width: 2.4,
+    height: 2.4,
+    borderRadius: 0.6,
+    transform: [{ rotate: '45deg' }],
   },
 });
+
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    backdrop: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: colors.overlay,
+      zIndex: 10,
+    },
+    panel: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: colors.background,
+      zIndex: 11,
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderRightColor: colors.border,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginHorizontal: 16,
+      marginTop: 10,
+      marginBottom: 4,
+    },
+    searchToggle: {
+      padding: 4,
+    },
+    downloadBanner: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+      padding: 8,
+      borderRadius: 8,
+      backgroundColor: colors.surfaceMuted,
+    },
+    downloadBannerText: {
+      fontSize: 12,
+      color: colors.textSecondary,
+    },
+    sectionLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+      color: colors.textMuted,
+    },
+    searchInput: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+      paddingVertical: 7,
+      paddingHorizontal: 12,
+      borderRadius: 9,
+      backgroundColor: colors.surfaceMuted,
+      fontSize: 14,
+      color: colors.ink,
+    },
+    listArea: {
+      flex: 1,
+      position: 'relative',
+    },
+    conversationList: {
+      flex: 1,
+    },
+    emptyText: {
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      fontSize: 13,
+      color: colors.textMuted,
+    },
+    bottomOptions: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: 10,
+    },
+    appearanceRow: {
+      paddingHorizontal: 16,
+      paddingBottom: 10,
+    },
+    appearanceLabel: {
+      fontSize: 12,
+      color: colors.textMuted,
+      marginBottom: 6,
+    },
+    appearanceSegments: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 9,
+      padding: 2,
+    },
+    appearanceSegment: {
+      flex: 1,
+      paddingVertical: 6,
+      borderRadius: 7,
+      alignItems: 'center',
+    },
+    appearanceSegmentSelected: {
+      backgroundColor: colors.accent,
+    },
+    appearanceSegmentText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    appearanceSegmentTextSelected: {
+      color: colors.accentText,
+    },
+    optionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+    },
+    optionIconBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    optionRowText: {
+      fontSize: 15,
+      color: colors.ink,
+    },
+    allChatsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+    },
+    allChatsRowText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    chevron: {
+      fontSize: 18,
+      color: colors.textMuted,
+    },
+    // Relatively positioned so newChatFab (absolute) can anchor to THIS
+    // row's own height, guaranteeing it's vertically centered on Settings
+    // specifically regardless of exact paddings, rather than eyeballing an
+    // offset against the whole footer block.
+    settingsRowWrapper: {
+      position: 'relative',
+    },
+    newChatFab: {
+      position: 'absolute',
+      right: 14,
+      top: '50%',
+      marginTop: -21,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 18,
+      borderRadius: 24,
+      backgroundColor: colors.accent,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.2,
+      shadowRadius: 6,
+      elevation: 4,
+    },
+    newChatFabText: {
+      color: colors.accentText,
+      fontWeight: '600',
+      fontSize: 15,
+    },
+  });

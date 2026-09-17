@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -31,11 +31,14 @@ import {
   clearPendingPickedModel,
   peekPendingPickedModel,
 } from '../services/pickedModel';
+import { setBlankNewChat } from '../services/activeChatStore';
 import { loadModel, stopCompletion, streamCompletion } from '../services/llama';
 import { buildPromptMessages } from '../services/chatContext';
 import { getMaxResponseTokens, getSamplingParams, getSystemPrompt } from '../services/preferences';
 import { ChatBubble, PruneDivider, TruncatedNotice } from '../components/ChatBubble';
 import { MessageInput, type EditingMessage } from '../components/MessageInput';
+import { useTheme } from '../theme/useTheme';
+import type { ThemeColors } from '../theme/colors';
 import type { ChatMessage, ChatRole, InstalledModel, RootStackParamList } from '../types';
 
 type Navigation = NativeStackNavigationProp<RootStackParamList, 'Chat'>;
@@ -56,6 +59,78 @@ function makeLocalMessage(conversationId: string, role: ChatRole, content: strin
   };
 }
 
+// Header "compose" button for an already-real conversation — a square
+// outline left open at the top-right corner, with a pencil crossing
+// diagonally through the gap. Matches the standard "new chat" glyph used
+// by ChatGPT/Claude's own headers rather than a plain "+".
+function ComposeButton({ colors, onPress }: { colors: ThemeColors; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={composeStyles.button} onPress={onPress} hitSlop={8}>
+      <View style={composeStyles.icon}>
+        <View style={[composeStyles.edgeLeft, { backgroundColor: colors.ink }]} />
+        <View style={[composeStyles.edgeBottom, { backgroundColor: colors.ink }]} />
+        <View style={[composeStyles.edgeRight, { backgroundColor: colors.ink }]} />
+        <View style={[composeStyles.edgeTop, { backgroundColor: colors.ink }]} />
+        <View style={[composeStyles.pencil, { backgroundColor: colors.ink }]} />
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+const composeStyles = StyleSheet.create({
+  button: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  icon: {
+    width: 18,
+    height: 18,
+  },
+  edgeLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 2,
+    width: 1.6,
+    height: 16,
+    borderRadius: 1,
+  },
+  edgeBottom: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    width: 16,
+    height: 1.6,
+    borderRadius: 1,
+  },
+  edgeRight: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 1.6,
+    height: 9,
+    borderRadius: 1,
+  },
+  edgeTop: {
+    position: 'absolute',
+    left: 0,
+    top: 2,
+    width: 10,
+    height: 1.6,
+    borderRadius: 1,
+  },
+  pencil: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 3,
+    height: 15,
+    borderRadius: 1.5,
+    transform: [{ rotate: '45deg' }],
+  },
+});
+
 export function ChatScreen() {
   const navigation = useNavigation<Navigation>();
   const route = useRoute<ChatRoute>();
@@ -72,6 +147,8 @@ export function ChatScreen() {
   // has even run, let alone finished the actual switch.
   const pendingPickedModel = peekPendingPickedModel();
   const headerHeight = useHeaderHeight();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [conversationId, setConversationId] = useState<string | null>(
     routeConversationId ?? null,
@@ -137,6 +214,13 @@ export function ChatScreen() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  // Lets Sidebar's "New Chat" button pick the right transition (see
+  // activeChatStore.ts) without relying on route params, which never get
+  // updated once this screen's own conversationId goes from null to real.
+  useEffect(() => {
+    setBlankNewChat(conversationId === null);
+  }, [conversationId]);
 
   // Recomputes the context-usage bar from a given message history — used
   // both for a real conversation (history fetched from the database) and
@@ -347,6 +431,22 @@ export function ChatScreen() {
       currentModelId: currentModel.id,
     });
   }, [navigation, conversationId, currentModel]);
+
+  // Same destination as the sidebar's "New chat" — a reset, not a push, so
+  // this never stacks up a second blank chat behind the one it creates.
+  // Only shown once a conversation is real (see the header effect below);
+  // already being on the blank landing view has no use for this button.
+  const handleComposeNewChat = useCallback(() => {
+    navigation.reset({ index: 0, routes: [{ name: 'Chat', params: {} }] });
+  }, [navigation]);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: conversationId
+        ? () => <ComposeButton colors={colors} onPress={handleComposeNewChat} />
+        : undefined,
+    });
+  }, [navigation, conversationId, colors, handleComposeNewChat]);
 
   useEffect(() => {
     if (modelReady) {
@@ -641,7 +741,7 @@ export function ChatScreen() {
   if (!modelReady || pendingPickedModel) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#2F6FED" />
+        <ActivityIndicator size="large" color={colors.accent} />
         <Text style={styles.loadingText}>
           {pendingPickedModel
             ? `Switching to ${pendingPickedModel.modelName}… ${Math.round(loadProgress * 100)}%`
@@ -652,7 +752,8 @@ export function ChatScreen() {
   }
 
   const usagePercent = Math.round(usageFraction * 100);
-  const usageColor = usagePercent >= 90 ? '#EF4444' : usagePercent >= 70 ? '#F59E0B' : '#6B7280';
+  const usageColor =
+    usagePercent >= 90 ? colors.danger : usagePercent >= 70 ? colors.warning : colors.textMuted;
 
   return (
     <KeyboardAvoidingView
@@ -716,7 +817,7 @@ export function ChatScreen() {
           ListHeaderComponent={
             <>
               {loadingOlder ? (
-                <ActivityIndicator style={styles.loadOlderSpinner} color="#9CA3AF" />
+                <ActivityIndicator style={styles.loadOlderSpinner} color={colors.textMuted} />
               ) : hasMoreOlder ? (
                 <TouchableOpacity onPress={loadOlder} style={styles.loadOlderButton}>
                   <Text style={styles.loadOlderText}>Load earlier messages</Text>
@@ -794,197 +895,198 @@ export function ChatScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#FFFFFF',
-  },
-  loadingText: {
-    marginTop: 12,
-    color: '#6B7280',
-    fontSize: 14,
-  },
-  errorText: {
-    color: '#EF4444',
-    fontSize: 15,
-    textAlign: 'center',
-  },
-  usageBar: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E7EB',
-  },
-  usageText: {
-    fontSize: 12,
-  },
-  usageRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  usageLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 1,
-  },
-  incognitoBadge: {
-    marginLeft: 8,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 8,
-    backgroundColor: '#111827',
-  },
-  incognitoBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  modelPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    maxWidth: '45%',
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-    backgroundColor: '#F3F4F6',
-  },
-  modelPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#374151',
-  },
-  modelPillChevron: {
-    fontSize: 10,
-    color: '#9CA3AF',
-    marginLeft: 3,
-  },
-  usageTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#E5E7EB',
-    overflow: 'hidden',
-  },
-  usageFill: {
-    height: '100%',
-  },
-  usagePrunedText: {
-    marginTop: 4,
-    fontSize: 11,
-    color: '#9CA3AF',
-  },
-  listWrapper: {
-    flex: 1,
-  },
-  scrollToBottomButton: {
-    position: 'absolute',
-    right: 16,
-    bottom: 12,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#D1D5DB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  scrollToBottomArrow: {
-    width: 8,
-    height: 8,
-    borderRightWidth: 1.6,
-    borderBottomWidth: 1.6,
-    borderColor: '#4B5563',
-    transform: [{ rotate: '45deg' }, { translateY: -2 }],
-  },
-  listContent: {
-    paddingTop: 10,
-    paddingBottom: 28,
-  },
-  listContentEmpty: {
-    flexGrow: 1,
-  },
-  welcome: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 32,
-  },
-  welcomeHeading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  welcomeModel: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginBottom: 20,
-  },
-  welcomePrivacy: {
-    fontSize: 13,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  incognitoToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 24,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E7EB',
-    backgroundColor: '#F9FAFB',
-  },
-  incognitoToggleTextColumn: {
-    flex: 1,
-    marginRight: 12,
-  },
-  incognitoToggleLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  incognitoToggleDescription: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 2,
-  },
-  footerNotices: {
-    alignItems: 'center',
-  },
-  generationInfoText: {
-    marginTop: 2,
-    marginBottom: 8,
-    fontSize: 11,
-    color: '#C4C9D1',
-  },
-  loadOlderSpinner: {
-    marginVertical: 10,
-  },
-  loadOlderButton: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  loadOlderText: {
-    color: '#2F6FED',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    centered: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 24,
+      backgroundColor: colors.background,
+    },
+    loadingText: {
+      marginTop: 12,
+      color: colors.textMuted,
+      fontSize: 14,
+    },
+    errorText: {
+      color: colors.danger,
+      fontSize: 15,
+      textAlign: 'center',
+    },
+    usageBar: {
+      paddingVertical: 6,
+      paddingHorizontal: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    usageText: {
+      fontSize: 12,
+    },
+    usageRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 4,
+    },
+    usageLeftGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexShrink: 1,
+    },
+    incognitoBadge: {
+      marginLeft: 8,
+      paddingVertical: 2,
+      paddingHorizontal: 6,
+      borderRadius: 8,
+      backgroundColor: colors.accent,
+    },
+    incognitoBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.accentText,
+    },
+    modelPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      maxWidth: '45%',
+      paddingVertical: 2,
+      paddingHorizontal: 8,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceMuted,
+    },
+    modelPillText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    modelPillChevron: {
+      fontSize: 10,
+      color: colors.textMuted,
+      marginLeft: 3,
+    },
+    usageTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.surfaceMuted,
+      overflow: 'hidden',
+    },
+    usageFill: {
+      height: '100%',
+    },
+    usagePrunedText: {
+      marginTop: 4,
+      fontSize: 11,
+      color: colors.textMuted,
+    },
+    listWrapper: {
+      flex: 1,
+    },
+    scrollToBottomButton: {
+      position: 'absolute',
+      right: 16,
+      bottom: 12,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.15,
+      shadowRadius: 3,
+      elevation: 2,
+    },
+    scrollToBottomArrow: {
+      width: 8,
+      height: 8,
+      borderRightWidth: 1.6,
+      borderBottomWidth: 1.6,
+      borderColor: colors.textSecondary,
+      transform: [{ rotate: '45deg' }, { translateY: -2 }],
+    },
+    listContent: {
+      paddingTop: 10,
+      paddingBottom: 28,
+    },
+    listContentEmpty: {
+      flexGrow: 1,
+    },
+    welcome: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 32,
+    },
+    welcomeHeading: {
+      fontSize: 20,
+      fontWeight: '700',
+      color: colors.inkStrong,
+      textAlign: 'center',
+      marginBottom: 8,
+    },
+    welcomeModel: {
+      fontSize: 14,
+      color: colors.textMuted,
+      marginBottom: 20,
+    },
+    welcomePrivacy: {
+      fontSize: 13,
+      color: colors.textMuted,
+      textAlign: 'center',
+      lineHeight: 19,
+    },
+    incognitoToggleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 24,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    incognitoToggleTextColumn: {
+      flex: 1,
+      marginRight: 12,
+    },
+    incognitoToggleLabel: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.ink,
+    },
+    incognitoToggleDescription: {
+      fontSize: 12,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    footerNotices: {
+      alignItems: 'center',
+    },
+    generationInfoText: {
+      marginTop: 2,
+      marginBottom: 8,
+      fontSize: 11,
+      color: colors.textMuted,
+    },
+    loadOlderSpinner: {
+      marginVertical: 10,
+    },
+    loadOlderButton: {
+      alignItems: 'center',
+      paddingVertical: 10,
+    },
+    loadOlderText: {
+      color: colors.ink,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+  });

@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { Keyboard, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { NavigationContainer, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ModelManagerScreen } from '../screens/ModelManagerScreen';
@@ -8,9 +8,14 @@ import { ChatScreen } from '../screens/ChatScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { AboutScreen } from '../screens/AboutScreen';
 import { AdvancedSettingsScreen } from '../screens/AdvancedSettingsScreen';
+import { AllChatsScreen } from '../screens/AllChatsScreen';
 import { Sidebar } from '../components/Sidebar';
 import { openSidebar } from '../services/sidebarStore';
+import { getSnapshot as getActiveChatSnapshot, subscribe as subscribeActiveChat } from '../services/activeChatStore';
 import { navigationRef } from './navigationRef';
+import { useTheme } from '../theme/useTheme';
+import { darkNavigationTheme, lightNavigationTheme } from '../theme/navigationTheme';
+import type { ThemeColors } from '../theme/colors';
 import type { RootStackParamList } from '../types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -21,8 +26,18 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 // Everything else (Settings and what's inside it) is a separate area,
 // reached through Settings' own modal presentation instead.
 function HamburgerButton() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  // openSidebar() alone doesn't touch the keyboard — a native-stack header
+  // button press doesn't blur the focused TextInput the way tapping
+  // outside it normally would, so the keyboard stayed up behind the
+  // sidebar until dismissed explicitly.
+  const handlePress = useCallback(() => {
+    Keyboard.dismiss();
+    openSidebar();
+  }, []);
   return (
-    <TouchableOpacity style={styles.hamburgerButton} onPress={openSidebar} hitSlop={8}>
+    <TouchableOpacity style={styles.hamburgerButton} onPress={handlePress} hitSlop={8}>
       <View style={styles.hamburgerLine} />
       <View style={styles.hamburgerLine} />
       <View style={styles.hamburgerLine} />
@@ -41,6 +56,8 @@ function renderHamburgerButton() {
 // have no reason to show here.
 function CloseButton() {
   const navigation = useNavigation();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <TouchableOpacity style={styles.closeButton} onPress={() => navigation.goBack()} hitSlop={8}>
       <View style={styles.closeIconBox}>
@@ -55,9 +72,42 @@ function renderCloseButton() {
   return <CloseButton />;
 }
 
-export function RootNavigator() {
+// AllChatsScreen's own "new chat" entry point (its header puts the
+// hamburger on the right instead — see its Stack.Screen options below —
+// so this fills the left side instead). isBlankNewChat mirrors the same
+// live signal Sidebar's own New Chat button reads (see activeChatStore.ts)
+// rather than route params, for the same staleness reason documented
+// there.
+function NewChatHeaderButton() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const navigation = useNavigation();
+  const { isBlankNewChat } = useSyncExternalStore(subscribeActiveChat, getActiveChatSnapshot);
+  const handlePress = useCallback(() => {
+    if (isBlankNewChat) {
+      // Already blank underneath — just pop back to it rather than
+      // resetting over a screen that isn't actually changing.
+      navigation.goBack();
+      return;
+    }
+    navigationRef.current?.reset({ index: 0, routes: [{ name: 'Chat', params: {} }] });
+  }, [isBlankNewChat, navigation]);
   return (
-    <NavigationContainer ref={navigationRef}>
+    <TouchableOpacity style={styles.hamburgerButton} onPress={handlePress} hitSlop={8}>
+      <View style={styles.plusBar} />
+      <View style={[styles.plusBar, styles.plusBarVertical]} />
+    </TouchableOpacity>
+  );
+}
+
+function renderNewChatHeaderButton() {
+  return <NewChatHeaderButton />;
+}
+
+export function RootNavigator() {
+  const { isDark } = useTheme();
+  return (
+    <NavigationContainer ref={navigationRef} theme={isDark ? darkNavigationTheme : lightNavigationTheme}>
       <Stack.Navigator
         initialRouteName="Chat"
         screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}
@@ -97,54 +147,75 @@ export function RootNavigator() {
           component={AdvancedSettingsScreen}
           options={{ title: 'Advanced' }}
         />
+        <Stack.Screen
+          name="AllChats"
+          component={AllChatsScreen}
+          options={{
+            title: 'All Chats',
+            headerLeft: renderNewChatHeaderButton,
+            headerRight: renderHamburgerButton,
+          }}
+        />
       </Stack.Navigator>
       <Sidebar />
     </NavigationContainer>
   );
 }
 
-const styles = StyleSheet.create({
-  hamburgerButton: {
-    width: 32,
-    height: 32,
-    // alignItems is the fix for the lines being off-center within this
-    // box: without it, the default cross-axis 'stretch' left-aligns each
-    // fixed-width line instead of centering it. No negative marginLeft
-    // here either — that was overcorrecting past the header's own default
-    // inset and pushing the whole button too close to the screen edge.
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hamburgerLine: {
-    width: 20,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: '#111827',
-    marginVertical: 2,
-  },
-  closeButton: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeIconBox: {
-    width: 16,
-    height: 16,
-  },
-  closeLine: {
-    position: 'absolute',
-    top: 7,
-    left: 0,
-    width: 16,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: '#111827',
-  },
-  closeLineA: {
-    transform: [{ rotate: '45deg' }],
-  },
-  closeLineB: {
-    transform: [{ rotate: '-45deg' }],
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    hamburgerButton: {
+      width: 32,
+      height: 32,
+      // alignItems is the fix for the lines being off-center within this
+      // box: without it, the default cross-axis 'stretch' left-aligns each
+      // fixed-width line instead of centering it. No negative marginLeft
+      // here either — that was overcorrecting past the header's own default
+      // inset and pushing the whole button too close to the screen edge.
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    hamburgerLine: {
+      width: 20,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.ink,
+      marginVertical: 2,
+    },
+    closeButton: {
+      width: 32,
+      height: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeIconBox: {
+      width: 16,
+      height: 16,
+    },
+    closeLine: {
+      position: 'absolute',
+      top: 7,
+      left: 0,
+      width: 16,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.ink,
+    },
+    closeLineA: {
+      transform: [{ rotate: '45deg' }],
+    },
+    closeLineB: {
+      transform: [{ rotate: '-45deg' }],
+    },
+    plusBar: {
+      position: 'absolute',
+      width: 16,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.ink,
+    },
+    plusBarVertical: {
+      width: 2,
+      height: 16,
+    },
+  });

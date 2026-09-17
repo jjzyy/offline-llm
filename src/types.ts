@@ -54,4 +54,5 @@ export type RootStackParamList = {
   Settings: undefined;
   About: undefined;
   AdvancedSettings: undefined;
+  AllChats: undefined;
 };
