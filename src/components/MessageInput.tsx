@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/useTheme';
 import { useSpeechToText } from '../services/speechToText';
-import { formatAttachmentForPrompt, pickTextFile, type AttachedFile } from '../services/fileAttachment';
+import { formatAttachmentForPrompt, pickAttachmentFile, type AttachedFile } from '../services/fileAttachment';
 import type { ThemeColors } from '../theme/colors';
 
 export type EditingMessage = { id: string; content: string };
@@ -32,6 +33,7 @@ export function MessageInput({
 }) {
   const [text, setText] = useState('');
   const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null);
+  const [isAttaching, setIsAttaching] = useState(false);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -98,8 +100,12 @@ export function MessageInput({
   }, [isListening, startListening, stopListening]);
 
   const handleAttach = useCallback(async () => {
+    // A plain text file reads instantly, but a scanned PDF can take a
+    // few real seconds to run through on-device OCR — worth a visible
+    // loading state rather than a button that looks unresponsive.
+    setIsAttaching(true);
     try {
-      const file = await pickTextFile();
+      const file = await pickAttachmentFile();
       if (file) {
         setAttachedFile(file);
       }
@@ -108,6 +114,8 @@ export function MessageInput({
         'Could not attach file',
         error instanceof Error ? error.message : 'Failed to read the selected file.',
       );
+    } finally {
+      setIsAttaching(false);
     }
   }, []);
 
@@ -141,8 +149,16 @@ export function MessageInput({
       ) : null}
       <View style={styles.container}>
         {isGenerating ? null : (
-          <TouchableOpacity style={styles.attachButton} onPress={handleAttach}>
-            <AttachIcon colors={colors} />
+          <TouchableOpacity
+            style={styles.attachButton}
+            onPress={handleAttach}
+            disabled={isAttaching}
+          >
+            {isAttaching ? (
+              <ActivityIndicator size="small" color={colors.textSecondary} />
+            ) : (
+              <AttachIcon colors={colors} />
+            )}
           </TouchableOpacity>
         )}
         <TextInput

@@ -307,17 +307,22 @@ export function Sidebar() {
                 {searchQuery ? 'No matching conversations.' : 'No conversations yet.'}
               </Text>
             }
-            ListFooterComponent={
-              isCollapsed ? (
-                <TouchableOpacity style={styles.allChatsRow} onPress={handleOpenAllChats}>
-                  <Text style={styles.allChatsRowText}>All chats</Text>
-                  <Text style={styles.chevron}>›</Text>
-                </TouchableOpacity>
-              ) : undefined
-            }
             style={styles.conversationList}
             keyboardShouldPersistTaps="handled"
           />
+          {/* A sibling of the FlatList, not a ListFooterComponent — inside
+              the list's own scroll content this sat right after the last
+              visible item with a gap of blank space below it whenever the
+              8 items didn't fill the panel's height. As a plain flex-column
+              sibling here, the FlatList's own flex: 1 absorbs exactly the
+              remaining space, which pins this row to the bottom of the
+              list area regardless of how many conversations are shown. */}
+          {isCollapsed ? (
+            <TouchableOpacity style={styles.allChatsRow} onPress={handleOpenAllChats}>
+              <Text style={styles.allChatsRowText}>All chats</Text>
+              <Text style={styles.chevron}>›</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <View style={[styles.bottomOptions, { paddingBottom: Math.max(8, insets.bottom) }]}>
@@ -697,6 +702,8 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       paddingVertical: 12,
       paddingHorizontal: 16,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
     },
     allChatsRowText: {
       fontSize: 14,

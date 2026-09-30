@@ -1,0 +1,29 @@
+diff --git a/node_modules/react-native-pdf-jsi/ios/RNPDFPdf/PDFJSIManager.m b/node_modules/react-native-pdf-jsi/ios/RNPDFPdf/PDFJSIManager.m
+index f1aa165..02ff32b 100644
+--- a/node_modules/react-native-pdf-jsi/ios/RNPDFPdf/PDFJSIManager.m
++++ b/node_modules/react-native-pdf-jsi/ios/RNPDFPdf/PDFJSIManager.m
+@@ -51,13 +51,17 @@ RCT_EXPORT_MODULE(PDFJSIManager);
+             self->_isJSIInitialized = YES;
+             RCTLogInfo(@"✅ PDF JSI initialized successfully for iOS");
+ 
+-            // Send initialization event
+-            [self sendEventWithName:@"PDFJSIEvent" body:@{
+-                @"type": @"initialized",
+-                @"success": @YES,
+-                @"platform": @"ios",
+-                @"message": @"PDF JSI initialized successfully"
+-            }];
++            // Patched (see patches/react-native-pdf-jsi+4.5.0.patch): this
++            // used to call sendEventWithName: here, immediately after
++            // dispatching onto a background queue — racing ahead of
++            // RCTBridge assigning RCTCallableJSModules to this module,
++            // which threw a caught-but-alarming "RCTCallableJSModules is
++            // not set" exception on every launch. Nothing in this app
++            // listens for "PDFJSIEvent" (we only use PDFText.extract(),
++            // not this class's viewer/cache JSI methods), so the event
++            // carried no information anything needed — dropped rather
++            // than chasing the bridge-readiness race for an event with no
++            // listener.
+ 
+         } @catch (NSException *exception) {
+             RCTLogError(@"❌ Failed to initialize PDF JSI: %@", exception.reason);

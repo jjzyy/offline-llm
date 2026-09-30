@@ -152,8 +152,8 @@ export function RootNavigator() {
           component={AllChatsScreen}
           options={{
             title: 'All Chats',
-            headerLeft: renderNewChatHeaderButton,
-            headerRight: renderHamburgerButton,
+            headerLeft: renderHamburgerButton,
+            headerRight: renderNewChatHeaderButton,
           }}
         />
       </Stack.Navigator>
