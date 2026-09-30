@@ -367,9 +367,9 @@
       <a href="#workspace">Workspace Setup</a>
     </nav>
     <div class="rail-meta">
-      <strong>44</strong> decisions logged<br>
-      <strong>40</strong> decided · <strong>3</strong> deferred · <strong>1</strong> reverted<br>
-      Through Sep&nbsp;17, 2026
+      <strong>46</strong> decisions logged<br>
+      <strong>42</strong> decided · <strong>3</strong> deferred · <strong>1</strong> reverted<br>
+      Through Sep&nbsp;30, 2026
     </div>
   </nav>
 
@@ -559,6 +559,19 @@
         <div class="decision-head"><span class="d-id">D43</span><h3 class="d-title">File attachment scoped to plain text — PDF/Word deliberately deferred</h3><span class="pill pill-decided">Decided</span><span class="pill pill-sourced">Research-driven</span></div>
         <p class="d-rationale">The other gap flagged in Phase 21. Added via <code>@react-native-documents/picker</code> (the actively-maintained successor to the now-deprecated <code>react-native-document-picker</code>, confirmed New-Architecture-ready via its own codegen spec before installing) restricted to the <code>public.text</code> UTI, reading the picked file's content with <code>react-native-blob-util</code>'s existing <code>fs.readFile</code> — no new file-reading dependency needed, since that library was already in the project for model downloads. A single attachment is capped at 6,000 characters (~1,500 tokens) so it can't blow the smallest model's entire context budget on its own; its content is folded directly into the next message sent (not a separate message role), so it rides along with normal token counting and sliding-window pruning without <code>chatContext.ts</code> needing to know attachments exist at all.<br><br>Real document formats (PDF, Word) were explicitly scoped out rather than attempted: the one viable extraction library found (<code>expo-pdf-text-extract</code>) pulls in Expo's module-interop layer, a materially bigger and riskier addition to a bare React Native project than a plain TurboModule — flagged for the user rather than silently added.</p>
         <p class="d-alt"><span class="alt-label">Considered</span><code>expo-pdf-text-extract</code> for PDF support — deferred rather than added, given the Expo-module-interop dependency it would require in a non-Expo project; the deprecated <code>react-native-document-picker</code> — passed over for its actively-maintained, New-Architecture-ready successor</p>
+        <p class="d-alt"><span class="alt-label">Superseded</span>by D45 — a library was found that adds real PDF text extraction without an Expo dependency after all, reversing the deferral below</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D45</span><h3 class="d-title">PDF attachment shipped after all — a non-Expo extraction library exists</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">Reverses D43's PDF deferral. Before accepting "needs Expo" as final, checked the actual podspec of <code>react-native-pdf-jsi</code> rather than trusting its name or its Expo-plugin keyword — it has no Expo dependency at all, links Apple's own PDFKit and Vision frameworks directly, and is New-Architecture-ready via the standard <code>install_modules_dependencies</code> codegen helper. Its <code>PDFText.extract(path, { mode: 'auto' })</code> reads a PDF's real text layer where one exists and falls back to on-device Vision OCR for scanned/image-only pages — still fully on-device, no network call, same guarantee as everything else in this app. A picked PDF is detected by MIME type/extension in <code>fileAttachment.ts</code> and routed through this instead of the plain-text <code>RNBlobUtil.fs.readFile</code> path; the same 6,000-character cap and truncation notice apply to both. The attach button now shows a loading spinner while this runs, since OCR on a scanned multi-page PDF can take several real seconds where a plain text file reads instantly.</p>
+        <p class="d-rationale">Found a genuine bug in the library along the way: a separate, unrelated "JSI performance manager" subsystem (for the PDF *viewer*/cache features this app never uses — only <code>PDFText.extract()</code> is called) auto-initializes on every app launch and tries to fire a startup event from a background queue before React Native's bridge finishes wiring up <code>RCTCallableJSModules</code>, throwing a caught-but-alarming "RCTCallableJSModules is not set" error into the console on every launch. Patched via <code>patch-package</code> (<code>patches/react-native-pdf-jsi+4.5.0.patch</code>) to drop that event send entirely, since nothing in this app listens for it.</p>
+        <p class="d-alt"><span class="alt-label">Considered</span>Leaving PDF support deferred per D43 — reversed once the actual podspec was checked rather than assumed from the library's Expo-plugin keyword</p>
+      </article>
+
+      <article class="decision" data-status="decided">
+        <div class="decision-head"><span class="d-id">D46</span><h3 class="d-title">Attachments need explicit "this is real content" framing, not just a labeled block</h3><span class="pill pill-decided">Decided</span></div>
+        <p class="d-rationale">User-reported: asking the Balanced (~3B) model about an attached resume PDF got a flat "I cannot directly read or access PDF files" refusal — despite the extracted text genuinely being present in the model's context (confirmed by re-reading <code>chatContext.ts</code>'s pruning logic: the current message is never truncated or dropped, only older ones, and only once at least one message is already included, so the attachment content reliably reaches the prompt regardless of size). This wasn't a data-loss bug — it was a small model pattern-matching the user's question ("can you read this PDF") to a memorized refusal template instead of grounding itself in the content actually sitting above it. <code>formatAttachmentForPrompt()</code>'s wrapper previously just labeled the block (<code>--- Attached file: X ---</code>) with no instruction telling the model what to do with it; rewrote it to explicitly state the text is real, already-extracted, directly-usable content the model has direct access to, not a hypothetical. A legitimate fix regardless of the exact root cause — explicit framing is a known lever for weaker models that implicit context alone doesn't reliably move.</p>
       </article>
     </section>
 
@@ -639,6 +652,7 @@
         <div class="decision-head"><span class="d-id">D44</span><h3 class="d-title">Sidebar polish, and a new full-screen AllChatsScreen once the drawer can't hold everything</h3><span class="pill pill-decided">Decided</span></div>
         <p class="d-rationale">Several rounds of direct user feedback on the sidebar's actual feel, each with a specific reference point rather than a vague "make it nicer": search collapsed from an always-visible text field to a magnifying-glass icon that expands on tap (matching Claude's own drawer, which the user referenced directly with a screenshot); "New Chat" went from a full-width top button, to a static footer row, to its final shape — a floating dark pill (again matching a Claude screenshot the user provided) anchored to vertically align with the Settings row specifically, implemented by wrapping the Settings row in its own <code>position: 'relative'</code> container so the pill's <code>position: 'absolute'</code> offset is computed against that row's actual height rather than eyeballed against the whole footer block; the hand-built Settings gear icon grew from 4 teeth to 8 (4 axial + 4 diagonal) after the first version didn't read as a gear at its actual size.<br><br>The conversation list itself now collapses to the 8 most recent conversations plus an "All chats" row once there are more (only when not actively searching — a live filter always shows every match, since capping search results would read as broken, not tidy). "All chats" opens a new full-screen <code>AllChatsScreen</code>: a persistent (not icon-toggled) search field, the complete list, a "new chat" icon in the header's top-left, and — per explicit instruction — the sidebar-opening hamburger icon in the top-right instead of its usual left side, mirroring the swap from Chat's own header.</p>
         <p class="d-alt"><span class="alt-label">Considered</span>A full-width top New Chat button (the original shape) and a static footer row (the first revision) — both replaced once screenshots of Claude's own app made clear what "floating" was actually supposed to mean</p>
+        <p class="d-rationale">Two more rounds after AllChatsScreen shipped: the header-button placement described above was tried, then the user asked for the opposite — hamburger on the left, new-chat icon on the right, the more conventional arrangement — a plain swap of the two <code>options</code> props, no behavior change. Separately, "All chats" was moved out of the <code>FlatList</code>'s <code>ListFooterComponent</code> (where it sat right after the last visible item, leaving a gap of blank space below it whenever 8 items didn't fill the panel's height) into a plain flex-column sibling of the <code>FlatList</code> within the same container — since the list keeps <code>flex: 1</code>, it absorbs exactly the remaining space and the row now pins to the bottom of the scrollable area regardless of conversation count, directly above the Appearance/Settings footer with no gap.</p>
       </article>
     </section>
 
@@ -770,7 +784,7 @@
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Decision Log · reflects the plan and setup state as of Sep 17, 2026 · living document, update as calls change.
+      Offline LLM Decision Log · reflects the plan and setup state as of Sep 30, 2026 · living document, update as calls change.
     </footer>
   </main>
 </div>

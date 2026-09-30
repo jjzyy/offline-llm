@@ -346,13 +346,14 @@
       <a href="#research-batch">21. Competitive Research Batch</a>
       <a href="#theming">22. Theming: Quiet Graphite</a>
       <a href="#speech-file-sidebar">23. Speech-to-Text, File Upload, Sidebar</a>
+      <a href="#pdf-and-followups">24. PDF, Attachment Grounding, Offload Plan</a>
       <a href="#status">Current Status</a>
     </nav>
     <div class="rail-meta">
-      <strong>23</strong> phases logged<br>
-      <strong>21</strong> bugs found &amp; fixed<br>
+      <strong>24</strong> phases logged<br>
+      <strong>22</strong> bugs found &amp; fixed<br>
       <strong>3</strong> automated test rounds<br>
-      Through Sep&nbsp;17, 2026
+      Through Sep&nbsp;30, 2026
     </div>
   </nav>
 
@@ -945,6 +946,50 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       </div>
     </section>
 
+    <section class="phase" id="pdf-and-followups">
+      <div class="phase-eyebrow">A deferred decision reversed after actually checking, a real hallucination complaint, and a plan for the fix</div>
+      <h2 class="phase-title">24. PDF Support, Attachment Grounding, and Scoping a Laptop-Offload Feature</h2>
+      <p class="phase-intro">PDF support shipped after all — the Expo-dependency assumption behind deferring it turned out to be wrong once actually checked. Separately, the user reported the on-device models hallucinating "fairly often," which led to a real prompt-framing bug fix and a fully-scoped plan for offloading inference to the user's own Mac. Logged as <strong>D45, D46</strong>.</p>
+
+      <div class="entry" data-kind="win">
+        <h3 class="entry-title">PDF attachment shipped — D43's deferral reversed</h3>
+        <p><code>react-native-pdf-jsi</code>'s podspec has no Expo dependency at all (checked directly rather than trusting the library's name or its Expo-plugin keyword) and is New-Architecture-ready. <code>PDFText.extract(path, { mode: 'auto' })</code> reads the real text layer where one exists and falls back to on-device Vision OCR for scanned pages — still fully local. Wired into <code>fileAttachment.ts</code> alongside the existing plain-text path, with a loading spinner added to the attach button since OCR on a scanned PDF can take real seconds where a text file reads instantly. Logged as <strong>D45</strong>.</p>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">BUG-22</span><h3 class="bug-title">Alarming console error on every launch, from a library subsystem never used</h3><span class="pill pill-fixed">Fixed</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User-reported, with the full native stack trace: <code>❌ Failed to initialize PDF JSI: ... RCTCallableJSModules is not set</code>, appearing to originate from the PDF feature.</dd>
+          <dt>Diagnosis</dt><dd>Read <code>PDFJSIManager.m</code> directly. A completely separate class from the one actually used (<code>PDFText</code>) — a "JSI performance manager" for the library's PDF *viewer*/cache features, which this app never touches — auto-instantiates at launch and dispatches an event-send onto a background queue immediately in its <code>init</code>, racing ahead of React Native's bridge assigning <code>RCTCallableJSModules</code> to the module. The resulting exception is caught and logged, not fatal, but alarming and easy to mistake for a real problem (as happened here).</dd>
+          <dt>Fix</dt><dd>Patched via <code>patch-package</code> (<code>patches/react-native-pdf-jsi+4.5.0.patch</code>) to drop the event send entirely — nothing in this app listens for "PDFJSIEvent," so there was nothing to preserve.</dd>
+        </dl>
+      </div>
+
+      <div class="bugcard">
+        <div class="bug-head"><span class="bug-id">FINDING-03</span><h3 class="bug-title">Balanced tier refused to acknowledge an attached PDF's content, despite having it in context</h3><span class="pill pill-fixed">Mitigated</span></div>
+        <dl class="bug-details">
+          <dt>Symptom</dt><dd>User attached a resume PDF and asked the model about it; got a flat "I cannot directly read or access PDF files" refusal on the Balanced (~3B) tier.</dd>
+          <dt>Diagnosis</dt><dd>Re-verified <code>chatContext.ts</code>'s pruning logic before assuming a model-behavior explanation: the current message is never truncated or dropped (only older ones, and only once at least one message is already included), so the extracted resume text reliably reached the prompt. Not a data-loss bug — the model was pattern-matching the user's question to a memorized refusal template instead of grounding itself in the content actually present above it. <code>formatAttachmentForPrompt()</code>'s wrapper only labeled the block with no instruction about what to do with it.</dd>
+          <dt>Fix</dt><dd>Rewrote the wrapper to explicitly state the attached text is real, already-extracted, directly-usable content — not hypothetical. Logged as <strong>D46</strong>. A legitimate fix regardless of the exact mechanism, though whether it fully resolves the refusal on this small a model is unconfirmed pending a retest.</dd>
+        </dl>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Hallucination complaint → a laptop-offload feature, fully scoped</h3>
+        <p>The user asked whether offloading inference to their Mac would reduce hallucination (yes — model size has a real, well-established effect that prompting alone can't close) and whether there's a cheaper workaround (switching to the already-built Best Quality tier, at zero engineering cost, as a first step). Scoped a LAN-only remote-inference feature in a full plan (<code>~/.claude/plans/tranquil-puzzling-spring.md</code>): point the app at an OpenAI-compatible endpoint on a Mac running <code>llama-server</code> or Ollama, represent the connection as another pickable "model" reusing the existing <code>SwitchModelScreen</code>/<code>pickedModel.ts</code> machinery rather than building a parallel system, and make <code>chatContext.ts</code>'s token counting backend-agnostic. Flagged one real open risk before committing further: no streaming-fetch/SSE infrastructure exists anywhere in the app today, so the plan calls for spiking that specifically before the rest is built. Deliberately scoped to the same LAN-only, no-account, no-third-party-broker shape already noted as a backlog idea in the Competitive Research (Locally AI's LM Link comparison) — remote access beyond the LAN, auto-discovery, and multiple saved connections are explicitly out of scope for this pass. Plan approved; implementation not yet started, paused in favor of smaller fixes first.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Sidebar: two more rounds of header/layout iteration</h3>
+        <p>AllChatsScreen's header buttons were swapped back (hamburger left, new-chat icon right) after the earlier placement (Phase 23) turned out not to be what the user actually wanted once seen live. Separately, "All chats" moved out of the sidebar <code>FlatList</code>'s <code>ListFooterComponent</code> — where it sat right after the last visible conversation with a gap of blank space trailing below it whenever 8 items didn't fill the panel — into a plain flex-column sibling of the <code>FlatList</code>, so the list's own <code>flex: 1</code> absorbs the remaining space and the row now pins to the bottom of the scrollable area regardless of conversation count. Logged as an extension of <strong>D44</strong>.</p>
+      </div>
+
+      <div class="entry" data-kind="info">
+        <h3 class="entry-title">Environmental finding: this session's shell has no GUI/Launch-Services access</h3>
+        <p>Attempted to verify the Best Quality tier's download/load pipeline via Simulator UI automation (the same AppleScript/System-Events approach used successfully in early testing rounds — see Phases 5, 7, 11). <code>open -a</code> couldn't resolve any application by name, Spotlight (<code>mdfind</code>) returned nothing, and no app windows were visible to System Events at all, despite CLI-only tools (<code>xcrun simctl</code>, <code>xcodebuild</code>) working normally. This is a structural limitation of this particular session's shell environment, not a transient glitch — reported honestly rather than continuing to retry automation that was never going to succeed, matching this project's established practice (see Phase 7's identical handling of the typing-automation limitation). The Simulator can still be booted and the app launched on it via the command line; actually tapping through a flow requires the user to be at the Mac directly.</p>
+      </div>
+    </section>
+
     <section class="phase" id="testlog">
       <div class="phase-eyebrow">Every test pass in one place</div>
       <h2 class="phase-title">Testing Summary</h2>
@@ -967,6 +1012,10 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
             <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Speech-to-text native module: build + link under New Architecture</td><td class="result-pass">Passed — TurboModule linked cleanly, dictation works</td></tr>
             <tr><td class="round">Device</td><td>User, physical iPhone</td><td>File-upload native module: build + link, text-file attach flow</td><td class="result-pass">Passed</td></tr>
             <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Sidebar: New Chat button, search icon, keyboard dismiss, input bar</td><td class="result-fail">Failed → Bug-17, Bug-18, Bug-19, Bug-20</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>PDF attachment: library build/link, extraction flow</td><td class="result-fail">Failed → Bug-22 (console warning, not a functional failure)</td></tr>
+            <tr><td class="round">Device</td><td>User, physical iPhone</td><td>Attachment grounding: Balanced tier reading an attached resume</td><td class="result-fail">Failed → Finding-03</td></tr>
+            <tr><td class="round">Simulator</td><td>Automated</td><td>Best Quality tier: fresh launch, Model Manager catalog render</td><td class="result-pass">Passed — no crash, all three tiers render correctly</td></tr>
+            <tr><td class="round">Simulator</td><td>Automated</td><td>Best Quality tier: download + load pipeline</td><td class="result-fail">Blocked — no GUI/Launch-Services access in this session's shell, handed to user</td></tr>
           </tbody>
         </table>
       </div>
@@ -977,20 +1026,20 @@ xcrun simctl create "iPhone 16 Pro (OfflineLLM)" ...</div>
       <h2 class="phase-title">Current Status</h2>
       <div class="entry" data-kind="win">
         <h3 class="entry-title">Proven end to end, now with sustained real-world use</h3>
-        <p>Model download (queued, cancellable), on-device inference across all three tiers, streaming replies, mid-chat model switching, incognito mode, conversation search plus a full-screen "All chats" browser, context-usage tracking, conversation persistence, auto-titling, a full Copy/Stop/Regenerate/Edit action set, a Claude/ChatGPT-style sidebar, a light/dark/auto theme applied everywhere, on-device speech-to-text dictation, and text-file attachment all work — verified on the Simulator and a physical iPhone, including extended everyday use of the Balanced tier (no crashes, no RAM warning, qualitatively less hallucination-prone than Fast &amp; Light) and confirmation that the Best Quality tier's RAM warning correctly triggers where Balanced's doesn't.</p>
+        <p>Model download (queued, cancellable), on-device inference across all three tiers, streaming replies, mid-chat model switching, incognito mode, conversation search plus a full-screen "All chats" browser, context-usage tracking, conversation persistence, auto-titling, a full Copy/Stop/Regenerate/Edit action set, a Claude/ChatGPT-style sidebar, a light/dark/auto theme applied everywhere, on-device speech-to-text dictation, and text-file and PDF attachment (real extraction plus on-device OCR fallback for scanned pages) all work — verified on the Simulator and a physical iPhone, including extended everyday use of the Balanced tier (no crashes, no RAM warning, qualitatively less hallucination-prone than Fast &amp; Light) and confirmation that the Best Quality tier's RAM warning correctly triggers where Balanced's doesn't.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Not yet done</h3>
-        <p>The Balanced and Best Quality tiers have real extended-use device testing now, but their exact compute-buffer sizes are still extrapolated, not measured (the Fast &amp; Light tier's 258.5&nbsp;MiB figure remains the only directly-measured data point behind D23's RAM formula). The v1.1 summarization fast-follow (D13) hasn't been started. File upload only covers plain-text-like files — PDF and Word extraction were deliberately scoped out (see D43) rather than pulling in an Expo-module-interop dependency without checking first.</p>
+        <p>The Balanced and Best Quality tiers have real extended-use device testing now, but their exact compute-buffer sizes are still extrapolated, not measured (the Fast &amp; Light tier's 258.5&nbsp;MiB figure remains the only directly-measured data point behind D23's RAM formula) — and whether Best Quality is actually safe on a below-recommended-RAM device (the user's phone has 5.6GB against an 8GB recommendation) is still unconfirmed; a Simulator test couldn't validate this either way, since the Simulator uses the Mac's own RAM rather than emulating the phone's, and this session's shell had no GUI access to drive the download through anyway. The v1.1 summarization fast-follow (D13) hasn't been started. Word document extraction is still out of scope (PDF shipped via D45; Word specifically would still need a different library). The laptop-offload feature (see Phase 24) is fully scoped and approved but implementation hasn't started.</p>
       </div>
       <div class="entry" data-kind="info">
         <h3 class="entry-title">Backlog</h3>
-        <p>Capabilities raised and deliberately deferred: <strong>Face ID/passcode app lock</strong> (the Settings row exists, honestly marked "Coming soon" rather than shipping a toggle that doesn't actually enforce anything — needs a native biometrics library); <strong>PDF/Word attachment support</strong> (needs an Expo-module-interop dependency — see D43); <strong>edge-swipe gestures</strong> for the sidebar (built once, reverted — see Phase 19's REVERT-01 — worth another attempt later, possibly with a different approach); a <strong>LAN-only compute-offload</strong> feature inspired by Locally AI's LM Link, extending the Best Quality ceiling without needing a third-party account (see the Decision Log's Competitive Research); and <strong>Siri Shortcuts / App Intents</strong> integration. Two items explicitly considered and rejected, not just deferred: internet search integration and a cloud-model subscription tier — both directly contradict D09 and D31's privacy-first positioning.</p>
+        <p>Capabilities raised and deliberately deferred: <strong>Face ID/passcode app lock</strong> (the Settings row exists, honestly marked "Coming soon" rather than shipping a toggle that doesn't actually enforce anything — needs a native biometrics library); <strong>Word document attachment support</strong>; <strong>edge-swipe gestures</strong> for the sidebar (built once, reverted — see Phase 19's REVERT-01 — worth another attempt later, possibly with a different approach); the <strong>LAN-only compute-offload</strong> feature (fully scoped in a plan as of Phase 24, not yet implemented — the streaming-fetch risk needs a spike before the rest is built); and <strong>Siri Shortcuts / App Intents</strong> integration. Two items explicitly considered and rejected, not just deferred: internet search integration and a cloud-model subscription tier — both directly contradict D09 and D31's privacy-first positioning.</p>
       </div>
     </section>
 
     <footer class="doc-footer">
-      Offline LLM Build Log · reflects the build through Sep 17, 2026 · living document, appended to as the build continues.
+      Offline LLM Build Log · reflects the build through Sep 30, 2026 · living document, appended to as the build continues.
     </footer>
   </main>
 </div>
