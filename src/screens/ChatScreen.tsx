@@ -25,14 +25,20 @@ import {
   setConversationModel,
   updateMessageContent,
 } from '../services/conversationStore';
-import { listInstalledModels } from '../services/modelStore';
+import { listAllAvailableModels } from '../services/availableModels';
 import { pickModelForNewConversation } from '../services/newConversation';
 import {
   clearPendingPickedModel,
   peekPendingPickedModel,
 } from '../services/pickedModel';
 import { setBlankNewChat } from '../services/activeChatStore';
-import { loadModel, stopCompletion, streamCompletion } from '../services/llama';
+import { countTokens, loadModel, stopCompletion, streamCompletion, unloadModel } from '../services/llama';
+import {
+  countRemoteTokens,
+  RemoteCompletionCancelledError,
+  runRemoteCompletion,
+  stopRemoteCompletion,
+} from '../services/remoteInference';
 import { buildPromptMessages } from '../services/chatContext';
 import { getMaxResponseTokens, getSamplingParams, getSystemPrompt } from '../services/preferences';
 import { ChatBubble, PruneDivider, TruncatedNotice } from '../components/ChatBubble';
@@ -57,6 +63,20 @@ function makeLocalMessage(conversationId: string, role: ChatRole, content: strin
     content,
     createdAt: Date.now(),
   };
+}
+
+// chatContext.ts's buildPromptMessages takes a token counter as a
+// parameter rather than importing llama.ts's countTokens directly, so it
+// stays backend-agnostic — this is what picks the right one for whichever
+// model is actually active. Remote counting (countRemoteTokens) is a
+// best-effort approximation (see remoteInference.ts), not parity with the
+// on-device tokenizer.
+function getCountTokensFn(model: InstalledModel | null): (text: string) => Promise<number> {
+  if (model?.tier === 'remote' && model.remoteUrl) {
+    const remoteUrl = model.remoteUrl;
+    return (text: string) => countRemoteTokens(remoteUrl, text);
+  }
+  return countTokens;
 }
 
 // Header "compose" button for an already-real conversation — a square
@@ -232,11 +252,17 @@ export function ChatScreen() {
         getSystemPrompt(),
         getMaxResponseTokens(),
       ]);
-      const built = await buildPromptMessages(fullHistory, contextSize, systemPrompt, maxTokens);
+      const built = await buildPromptMessages(
+        fullHistory,
+        contextSize,
+        systemPrompt,
+        maxTokens,
+        getCountTokensFn(currentModel),
+      );
       setUsageFraction(built.usageFraction);
       setPrunedCount(built.prunedCount);
     },
-    [contextSize],
+    [contextSize, currentModel],
   );
 
   useEffect(() => {
@@ -251,26 +277,34 @@ export function ChatScreen() {
         }
         navigation.setOptions({ title: conv.title });
 
-        const installed = await listInstalledModels();
+        const installed = await listAllAvailableModels();
         const model = installed.find(m => m.id === conv.modelId);
         if (!model) {
-          setLoadError('This conversation’s model is no longer installed.');
+          setLoadError('This conversation’s model is no longer available.');
           return;
         }
         setCurrentModel(model);
         setContextSize(model.contextSize);
 
-        try {
-          await loadModel(model.filePath, model.contextSize, fraction => {
+        if (model.tier === 'remote') {
+          // Nothing to load locally — but the on-device context from a
+          // previous model (if any) is still resident in memory unless
+          // explicitly released, which would be wasted RAM while the
+          // active model is actually running on the Mac.
+          await unloadModel();
+        } else {
+          try {
+            await loadModel(model.filePath, model.contextSize, fraction => {
+              if (!cancelled) {
+                setLoadProgress(fraction);
+              }
+            });
+          } catch (error) {
             if (!cancelled) {
-              setLoadProgress(fraction);
+              setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
             }
-          });
-        } catch (error) {
-          if (!cancelled) {
-            setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
+            return;
           }
-          return;
         }
         loadedModelIdRef.current = model.id;
 
@@ -284,7 +318,13 @@ export function ChatScreen() {
           getSystemPrompt(),
           getMaxResponseTokens(),
         ]);
-        const built = await buildPromptMessages(fullHistory, model.contextSize, systemPrompt, maxTokens);
+        const built = await buildPromptMessages(
+          fullHistory,
+          model.contextSize,
+          systemPrompt,
+          maxTokens,
+          getCountTokensFn(model),
+        );
         if (!cancelled) {
           setMessages(initialMessages);
           setHasMoreOlder(initialMessages.length === PAGE_SIZE);
@@ -361,7 +401,7 @@ export function ChatScreen() {
           if (pending.modelId === loadedModelIdRef.current) {
             return;
           }
-          const installed = await listInstalledModels();
+          const installed = await listAllAvailableModels();
           const model = installed.find(m => m.id === pending.modelId);
           if (!model) {
             return;
@@ -369,17 +409,24 @@ export function ChatScreen() {
 
           setModelReady(false);
           setLoadProgress(0);
-          try {
-            await loadModel(model.filePath, model.contextSize, fraction => {
+          if (model.tier === 'remote') {
+            // Same reasoning as the init effect above — free whatever
+            // on-device context might still be resident now that it's
+            // not the active model anymore.
+            await unloadModel();
+          } else {
+            try {
+              await loadModel(model.filePath, model.contextSize, fraction => {
+                if (!cancelled) {
+                  setLoadProgress(fraction);
+                }
+              });
+            } catch (error) {
               if (!cancelled) {
-                setLoadProgress(fraction);
+                setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
               }
-            });
-          } catch (error) {
-            if (!cancelled) {
-              setLoadError(error instanceof Error ? error.message : 'Failed to load model.');
+              return;
             }
-            return;
           }
           if (cancelled) {
             return;
@@ -503,22 +550,40 @@ export function ChatScreen() {
         getMaxResponseTokens(),
         getSamplingParams(),
       ]);
-      const built = await buildPromptMessages(historyForPrompt, contextSize, systemPrompt, maxTokens);
+      const built = await buildPromptMessages(
+        historyForPrompt,
+        contextSize,
+        systemPrompt,
+        maxTokens,
+        getCountTokensFn(currentModel),
+      );
       setUsageFraction(built.usageFraction);
       setPrunedCount(built.prunedCount);
-      const outcome = await streamCompletion(
-        built.messages,
-        partial => setStreamingText(partial),
-        sampling,
-        maxTokens,
-      );
+
+      // Remote has no token-by-token callback — the streaming spike (see
+      // the remote-inference plan) found RN's fetch can't deliver
+      // incremental chunks on iOS, so this is a single await instead.
+      // streamingText was already set to '' by the caller before this
+      // runs, which the streaming bubble already renders as a "…"
+      // placeholder (ChatBubble's ListFooterComponent fallback) — that's
+      // the only "loading" indicator the remote path gets, since there's
+      // nothing to stream into it.
+      const outcome =
+        currentModel?.tier === 'remote' && currentModel.remoteUrl
+          ? await runRemoteCompletion(currentModel.remoteUrl, built.messages, sampling, maxTokens)
+          : await streamCompletion(
+              built.messages,
+              partial => setStreamingText(partial),
+              sampling,
+              maxTokens,
+            );
       return {
         content: outcome.content,
         truncated: outcome.truncated,
         tokensPerSecond: outcome.tokensPerSecond,
       };
     },
-    [contextSize],
+    [contextSize, currentModel],
   );
 
   const handleSend = useCallback(
@@ -572,7 +637,16 @@ export function ChatScreen() {
         setLastTokensPerSecond(tokensPerSecond);
         await refreshUsage([...fullHistory, assistantMessage]);
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+        // A deliberate Stop tap during a remote completion surfaces as
+        // this error (see RemoteCompletionCancelledError) rather than a
+        // resolved partial result the way on-device stopCompletion()
+        // behaves — the user asked for this, so it shouldn't read as a
+        // failure. Unlike on-device stop, there's no partial text to keep:
+        // the remote path has no token-by-token access, only a single
+        // all-at-once response, so stopping early means nothing.
+        if (!(error instanceof RemoteCompletionCancelledError)) {
+          setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+        }
       } finally {
         setStreamingText(null);
         setIsSending(false);
@@ -588,8 +662,12 @@ export function ChatScreen() {
   );
 
   const handleStop = useCallback(() => {
+    if (currentModel?.tier === 'remote') {
+      stopRemoteCompletion();
+      return;
+    }
     stopCompletion();
-  }, []);
+  }, [currentModel]);
 
   // Distance-from-bottom threshold below which the floating scroll-to-bottom
   // button hides itself — small enough that it doesn't flicker in and out
@@ -670,7 +748,16 @@ export function ChatScreen() {
         setLastTokensPerSecond(tokensPerSecond);
         await refreshUsage([...fullHistory, assistantMessage]);
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+        // A deliberate Stop tap during a remote completion surfaces as
+        // this error (see RemoteCompletionCancelledError) rather than a
+        // resolved partial result the way on-device stopCompletion()
+        // behaves — the user asked for this, so it shouldn't read as a
+        // failure. Unlike on-device stop, there's no partial text to keep:
+        // the remote path has no token-by-token access, only a single
+        // all-at-once response, so stopping early means nothing.
+        if (!(error instanceof RemoteCompletionCancelledError)) {
+          setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+        }
       } finally {
         setStreamingText(null);
         setIsSending(false);
@@ -716,7 +803,9 @@ export function ChatScreen() {
       setLastTokensPerSecond(tokensPerSecond);
       await refreshUsage([...historyWithoutLastReply, updatedLast]);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+      if (!(error instanceof RemoteCompletionCancelledError)) {
+        setLoadError(error instanceof Error ? error.message : 'Failed to generate a reply.');
+      }
     } finally {
       setStreamingText(null);
       setIsSending(false);
@@ -833,7 +922,9 @@ export function ChatScreen() {
                 <Text style={styles.welcomeModel}>Using {currentModel.name}</Text>
               ) : null}
               <Text style={styles.welcomePrivacy}>
-                Runs entirely on this device — nothing you type ever leaves it.
+                {currentModel?.tier === 'remote'
+                  ? 'Running on your Mac over your local network — never leaves a device you own, no account, no cloud.'
+                  : 'Runs entirely on this device — nothing you type ever leaves it.'}
               </Text>
               <View style={styles.incognitoToggleRow}>
                 <View style={styles.incognitoToggleTextColumn}>

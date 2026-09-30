@@ -147,3 +147,47 @@ export async function getThemePreference(): Promise<ThemePreference> {
 export async function setThemePreference(value: ThemePreference): Promise<void> {
   await setPreference(THEME_PREFERENCE_KEY, value);
 }
+
+// The one configured LAN connection to a Mac running llama-server/Ollama
+// (see remoteInference.ts and the remote-inference plan) — null means
+// "not configured," which is what lets listAllAvailableModels() know to
+// leave the remote entry out of the picker entirely. Kept as a plain
+// string (not validated/parsed here) — checkRemoteConnection() is what
+// actually verifies it's reachable, not this layer.
+const REMOTE_HOST_URL_KEY = 'remoteHostUrl';
+
+export async function getRemoteHostUrl(): Promise<string | null> {
+  const value = await getPreference(REMOTE_HOST_URL_KEY);
+  // Normalizes "never set" (null from getPreference) and "explicitly
+  // cleared" (stored as '', since setPreference always does an
+  // INSERT OR REPLACE rather than deleting the row) to the same null
+  // result — callers only need to know "is one configured," not why not.
+  return value && value.trim() !== '' ? value : null;
+}
+
+export async function setRemoteHostUrl(value: string | null): Promise<void> {
+  if (value === null || value.trim() === '') {
+    await setPreference(REMOTE_HOST_URL_KEY, '');
+    return;
+  }
+  await setPreference(REMOTE_HOST_URL_KEY, value.trim());
+}
+
+// A reasonable default for a Mac-hosted model when auto-detection (via
+// /props, llama-server only) doesn't return one — real n_ctx varies
+// wildly by what the user actually loaded, so this is a starting point
+// users can override, not a measured value the way the on-device tiers'
+// context sizes are.
+export const DEFAULT_REMOTE_CONTEXT_SIZE = 8192;
+
+const REMOTE_CONTEXT_SIZE_KEY = 'remoteContextSize';
+
+export async function getRemoteContextSize(): Promise<number> {
+  const value = await getPreference(REMOTE_CONTEXT_SIZE_KEY);
+  const parsed = value !== null ? parseInt(value, 10) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_REMOTE_CONTEXT_SIZE;
+}
+
+export async function setRemoteContextSize(value: number): Promise<void> {
+  await setPreference(REMOTE_CONTEXT_SIZE_KEY, String(Math.round(value)));
+}

@@ -12,17 +12,27 @@ export function AboutScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Offline LLM</Text>
         <Text style={styles.paragraph}>
-          Every conversation in this app is generated entirely on this device. There is no
-          account, no login, and no server in the loop at any point — not during setup, not
-          while you're chatting, and not afterward.
+          Every conversation in this app is generated entirely on hardware you own — this
+          device, or, if you choose to set one up, a Mac on your own Wi-Fi network. There is no
+          account, no login, and no third-party server in the loop at any point — not during
+          setup, not while you're chatting, and not afterward.
         </Text>
 
         <Text style={styles.heading}>What "on-device" actually means here</Text>
         <Text style={styles.paragraph}>
-          The only network request this app ever makes is the one-time download of a model file
-          from Hugging Face when you install a model. Once that file is on your device, every
-          reply is generated locally by that file — nothing you type, and nothing the model
-          generates, is ever sent anywhere.
+          The only network requests this app ever makes are the one-time download of a model
+          file from Hugging Face when you install a model, and, only if you've configured a
+          remote connection, the messages sent to your own Mac over your own network to generate
+          a reply. Nothing you type, and nothing a model generates, is ever sent to a server you
+          don't own or control.
+        </Text>
+        <Text style={styles.heading}>About the remote (Mac) option</Text>
+        <Text style={styles.paragraph}>
+          Model Manager lets you optionally point this app at a copy of llama.cpp or Ollama
+          running on a Mac you own, on the same local network, so you can use a larger model
+          than a phone can hold. That connection stays entirely on your network — nothing routes
+          through the internet or through any server of ours. It's off by default, and only
+          active when you've configured an address yourself.
         </Text>
 
         <Text style={styles.heading}>How this differs from "we won't train on your data"</Text>

@@ -13,13 +13,22 @@ export type ModelCatalogEntry = {
   minRecommendedRamGiB: number;
 };
 
+// 'remote' represents the single configured LAN connection to a Mac
+// running llama-server/Ollama (see remoteInference.ts) — synthesized as
+// an InstalledModel-shaped entry by listAllAvailableModels() rather than
+// living in a parallel type, so SwitchModelScreen and pickedModel.ts need
+// no changes to pick it like any other model. filePath is meaningless for
+// a remote entry (kept as '' — never read, since every call site branches
+// on tier === 'remote' before touching it); remoteUrl carries the actual
+// address instead.
 export type InstalledModel = {
   id: string;
   name: string;
-  tier: ModelTier | 'custom';
+  tier: ModelTier | 'custom' | 'remote';
   filePath: string;
   fileSizeBytes: number;
   contextSize: number;
+  remoteUrl?: string;
 };
 
 export type ChatRole = 'user' | 'assistant';

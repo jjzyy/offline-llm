@@ -3,7 +3,7 @@ import { FlatList, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
-import { listInstalledModels } from '../services/modelStore';
+import { listAllAvailableModels } from '../services/availableModels';
 import { setPendingPickedModel } from '../services/pickedModel';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/colors';
@@ -29,7 +29,7 @@ export function SwitchModelScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    listInstalledModels().then(models => {
+    listAllAvailableModels().then(models => {
       setInstalled(models);
       setLoading(false);
     });

@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, FlatList, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MODEL_CATALOG } from '../services/modelCatalog';
@@ -18,7 +28,14 @@ import {
   getSnapshot,
   subscribe,
 } from '../services/downloadQueue';
-import { getDefaultModelId, setDefaultModelId } from '../services/preferences';
+import { checkRemoteConnection } from '../services/remoteInference';
+import {
+  getDefaultModelId,
+  getRemoteHostUrl,
+  setDefaultModelId,
+  setRemoteContextSize,
+  setRemoteHostUrl,
+} from '../services/preferences';
 import { ModelListItem } from '../components/ModelListItem';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/colors';
@@ -37,6 +54,17 @@ export function ModelManagerScreen() {
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [totalStorageBytes, setTotalStorageBytes] = useState(0);
   const [defaultModelId, setDefaultModelIdState] = useState<string | null>(null);
+
+  // The live text field, separate from what's actually saved — "Test
+  // Connection" is what persists it (only on success), so typing an
+  // address doesn't make it pickable in SwitchModelScreen until it's
+  // actually been verified reachable.
+  const [remoteUrlInput, setRemoteUrlInput] = useState('');
+  const [savedRemoteUrl, setSavedRemoteUrl] = useState<string | null>(null);
+  const [remoteTestStatus, setRemoteTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>(
+    'idle',
+  );
+  const [remoteTestMessage, setRemoteTestMessage] = useState<string | null>(null);
 
   // Module-level state (see downloadQueue.ts) — this is what makes progress
   // survive leaving and returning to this screen, instead of resetting to
@@ -89,6 +117,58 @@ export function ModelManagerScreen() {
       navigation.reset({ index: 0, routes: [{ name: 'Chat', params: {} }] });
     }
   }, [installed, navigation]);
+
+  useEffect(() => {
+    getRemoteHostUrl().then(url => {
+      setSavedRemoteUrl(url);
+      setRemoteUrlInput(url ?? '');
+    });
+  }, []);
+
+  const handleTestRemoteConnection = useCallback(async () => {
+    const trimmed = remoteUrlInput.trim();
+    if (!trimmed) {
+      setRemoteTestStatus('error');
+      setRemoteTestMessage('Enter a server address first.');
+      return;
+    }
+    setRemoteTestStatus('testing');
+    setRemoteTestMessage(null);
+    const result = await checkRemoteConnection(trimmed);
+    if (result.ok) {
+      await setRemoteHostUrl(trimmed);
+      if (result.contextSize) {
+        await setRemoteContextSize(result.contextSize);
+      }
+      setSavedRemoteUrl(trimmed);
+      setRemoteTestStatus('success');
+      setRemoteTestMessage(
+        result.contextSize
+          ? `Connected — detected a ${result.contextSize.toLocaleString()}-token context.`
+          : 'Connected.',
+      );
+    } else {
+      setRemoteTestStatus('error');
+      setRemoteTestMessage(result.error ?? 'Could not connect.');
+    }
+  }, [remoteUrlInput]);
+
+  const handleRemoveRemote = useCallback(() => {
+    Alert.alert('Remove remote connection', 'This chat will no longer be selectable as a model.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          await setRemoteHostUrl(null);
+          setSavedRemoteUrl(null);
+          setRemoteUrlInput('');
+          setRemoteTestStatus('idle');
+          setRemoteTestMessage(null);
+        },
+      },
+    ]);
+  }, []);
 
   useEffect(() => {
     if (queue.lastError) {
@@ -181,6 +261,51 @@ export function ModelManagerScreen() {
             onSetDefault={() => handleSetDefault(item)}
           />
         )}
+        ListHeaderComponent={
+          <View style={styles.remoteCard}>
+            <Text style={styles.remoteTitle}>Remote (Mac)</Text>
+            <Text style={styles.remoteSubtitle}>
+              Run a larger model on a Mac on the same Wi-Fi network, via llama-server or Ollama.
+            </Text>
+            <TextInput
+              style={styles.remoteInput}
+              value={remoteUrlInput}
+              onChangeText={setRemoteUrlInput}
+              placeholder="http://192.168.1.23:8080"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            <View style={styles.remoteActions}>
+              <TouchableOpacity
+                style={styles.remoteTestButton}
+                onPress={handleTestRemoteConnection}
+                disabled={remoteTestStatus === 'testing'}
+              >
+                {remoteTestStatus === 'testing' ? (
+                  <ActivityIndicator size="small" color={colors.surface} />
+                ) : (
+                  <Text style={styles.remoteTestButtonText}>Test Connection</Text>
+                )}
+              </TouchableOpacity>
+              {savedRemoteUrl ? (
+                <TouchableOpacity style={styles.remoteRemoveButton} onPress={handleRemoveRemote}>
+                  <Text style={styles.remoteRemoveButtonText}>Remove</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {remoteTestMessage ? (
+              <Text
+                style={
+                  remoteTestStatus === 'error' ? styles.remoteMessageError : styles.remoteMessageSuccess
+                }
+              >
+                {remoteTestMessage}
+              </Text>
+            ) : null}
+          </View>
+        }
         contentContainerStyle={styles.listContent}
       />
     </SafeAreaView>
@@ -206,5 +331,74 @@ const createStyles = (colors: ThemeColors) =>
     },
     listContent: {
       paddingVertical: 8,
+    },
+    remoteCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      padding: 14,
+      marginHorizontal: 12,
+      marginVertical: 6,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    remoteTitle: {
+      fontSize: 16,
+      fontWeight: '600',
+      color: colors.ink,
+    },
+    remoteSubtitle: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      marginTop: 4,
+      marginBottom: 10,
+    },
+    remoteInput: {
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 15,
+      color: colors.ink,
+      backgroundColor: colors.background,
+    },
+    remoteActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 10,
+      gap: 10,
+    },
+    remoteTestButton: {
+      backgroundColor: colors.accent,
+      borderRadius: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minWidth: 140,
+    },
+    remoteTestButtonText: {
+      color: colors.accentText,
+      fontSize: 14,
+      fontWeight: '600',
+    },
+    remoteRemoveButton: {
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+    },
+    remoteRemoveButtonText: {
+      color: colors.danger,
+      fontSize: 14,
+      fontWeight: '600',
+    },
+    remoteMessageSuccess: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      marginTop: 10,
+    },
+    remoteMessageError: {
+      fontSize: 13,
+      color: colors.danger,
+      marginTop: 10,
     },
   });
