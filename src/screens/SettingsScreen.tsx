@@ -167,11 +167,6 @@ export function SettingsScreen() {
 
         <Text style={styles.sectionHeading}>GENERAL</Text>
         <View style={styles.card}>
-          <TouchableOpacity style={styles.row} onPress={() => navigation.navigate('ModelManager')}>
-            <Text style={styles.rowText}>Model Manager</Text>
-            <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
-          <View style={styles.rowDivider} />
           <TouchableOpacity style={styles.row} onPress={() => navigation.navigate('About')}>
             <Text style={styles.rowText}>About</Text>
             <Text style={styles.chevron}>›</Text>

@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, FlatList, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MODEL_CATALOG } from '../services/modelCatalog';
 import {
   checkRamHeadroom,
@@ -20,7 +22,9 @@ import { getDefaultModelId, setDefaultModelId } from '../services/preferences';
 import { ModelListItem } from '../components/ModelListItem';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/colors';
-import type { InstalledModel, ModelCatalogEntry } from '../types';
+import type { InstalledModel, ModelCatalogEntry, RootStackParamList } from '../types';
+
+type Navigation = NativeStackNavigationProp<RootStackParamList, 'ModelManager'>;
 
 // Downloading, deleting, and picking a default model live here. Starting a
 // new conversation does not — "New Chat" always starts from the default
@@ -29,6 +33,7 @@ import type { InstalledModel, ModelCatalogEntry } from '../types';
 export function ModelManagerScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const navigation = useNavigation<Navigation>();
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [totalStorageBytes, setTotalStorageBytes] = useState(0);
   const [defaultModelId, setDefaultModelIdState] = useState<string | null>(null);
@@ -37,6 +42,13 @@ export function ModelManagerScreen() {
   // survive leaving and returning to this screen, instead of resetting to
   // "not downloading" every time the component remounts.
   const queue = useSyncExternalStore(subscribe, getSnapshot);
+
+  // Captures whether THIS mount started with zero models installed — the
+  // signature of having landed here via ChatScreen's own init effect
+  // replacing itself (see ChatScreen.tsx's zero-models branch), which
+  // leaves this screen with no back target at all. Stays null until the
+  // first refresh() resolves, then locks in permanently for this mount.
+  const startedWithNoModelsRef = useRef<boolean | null>(null);
 
   const refresh = useCallback(async () => {
     const [models, total, defaultId] = await Promise.all([
@@ -47,6 +59,9 @@ export function ModelManagerScreen() {
     setInstalled(models);
     setTotalStorageBytes(total);
     setDefaultModelIdState(defaultId);
+    if (startedWithNoModelsRef.current === null) {
+      startedWithNoModelsRef.current = models.length === 0;
+    }
   }, []);
 
   useEffect(() => {
@@ -60,6 +75,20 @@ export function ModelManagerScreen() {
   useEffect(() => {
     refresh();
   }, [queue.activeId, refresh]);
+
+  // The actual fix for the navigation dead-end: once a model finishes
+  // downloading in the exact scenario that stranded someone here (zero
+  // models at mount, no back target because Chat replaced itself with this
+  // screen rather than pushing it), get them back to Chat automatically
+  // rather than leaving them stuck on Model Manager until a full app
+  // relaunch. !navigation.canGoBack() is what keeps this from ever firing
+  // when Model Manager was reached deliberately from Settings with models
+  // already installed — that path always has a real screen to go back to.
+  useEffect(() => {
+    if (startedWithNoModelsRef.current && installed.length > 0 && !navigation.canGoBack()) {
+      navigation.reset({ index: 0, routes: [{ name: 'Chat', params: {} }] });
+    }
+  }, [installed, navigation]);
 
   useEffect(() => {
     if (queue.lastError) {

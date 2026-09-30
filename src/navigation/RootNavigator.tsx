@@ -124,7 +124,12 @@ export function RootNavigator() {
         <Stack.Screen
           name="ModelManager"
           component={ModelManagerScreen}
-          options={{ title: 'Model Manager' }}
+          // Reached directly from the sidebar now, as its own entry
+          // alongside conversations rather than a row buried in Settings —
+          // gets the same "separate area" pageSheet + X treatment as
+          // Settings itself for exactly that reason (see the HamburgerButton
+          // comment above).
+          options={{ title: 'Model Manager', presentation: 'pageSheet', headerLeft: renderCloseButton }}
         />
         <Stack.Screen
           name="Settings"
@@ -136,7 +141,17 @@ export function RootNavigator() {
           // in the same chat-navigation stack.
           options={{ title: 'Settings', presentation: 'pageSheet', headerLeft: renderCloseButton }}
         />
-        <Stack.Screen name="About" component={AboutScreen} options={{ title: 'About' }} />
+        <Stack.Screen
+          name="About"
+          component={AboutScreen}
+          // Pushed from within the Settings sheet — presenting this as its
+          // own stacked pageSheet (rather than a plain horizontal push)
+          // keeps every screen in this "settings area" family looking and
+          // behaving the same way: X closes this layer, revealing Settings
+          // still open underneath it, exactly like Settings' own X reveals
+          // Chat.
+          options={{ title: 'About', presentation: 'pageSheet', headerLeft: renderCloseButton }}
+        />
         <Stack.Screen
           name="SwitchModel"
           component={SwitchModelScreen}
@@ -145,7 +160,7 @@ export function RootNavigator() {
         <Stack.Screen
           name="AdvancedSettings"
           component={AdvancedSettingsScreen}
-          options={{ title: 'Advanced' }}
+          options={{ title: 'Advanced', presentation: 'pageSheet', headerLeft: renderCloseButton }}
         />
         <Stack.Screen
           name="AllChats"

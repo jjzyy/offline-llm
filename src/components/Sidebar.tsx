@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, G, Rect } from 'react-native-svg';
 import { deleteConversation, listConversations, renameConversation } from '../services/conversationStore';
 import { closeSidebar, getSnapshot, subscribe } from '../services/sidebarStore';
 import {
@@ -224,16 +225,21 @@ export function Sidebar() {
   // Settings now presents as a modal sheet on top of whatever's currently
   // showing (see RootNavigator) rather than replacing it — a plain
   // navigate, not a reset, so the chat underneath is preserved exactly as
-  // it was and reappears once the sheet is dismissed. Model Manager and
-  // About live inside that sheet now (pushed from Settings itself), not as
-  // their own sidebar entries — the sidebar's job is switching between
-  // chats; anything else is "a separate area," reached through Settings.
-  // Deliberately doesn't close the sidebar first — Settings presents as a
-  // native modal sheet that layers above everything in the app, sidebar
-  // included, so it just overlays on top. Dismissing the sheet reveals the
-  // sidebar still open right where it was.
+  // it was and reappears once the sheet is dismissed. Deliberately doesn't
+  // close the sidebar first — Settings presents as a native modal sheet
+  // that layers above everything in the app, sidebar included, so it just
+  // overlays on top. Dismissing the sheet reveals the sidebar still open
+  // right where it was. Model Manager gets the identical treatment below —
+  // it's back to being its own sidebar entry (not a row buried inside
+  // Settings), but it's still "a separate area" the same way Settings is,
+  // not chat-switching, so it keeps the same pageSheet + overlay-on-top
+  // pattern rather than becoming a plain push.
   const handleOpenSettings = useCallback(() => {
     navigationRef.current?.navigate('Settings');
+  }, []);
+
+  const handleOpenModelManager = useCallback(() => {
+    navigationRef.current?.navigate('ModelManager');
   }, []);
 
   // A plain push (not a modal sheet like Settings) — browsing the full
@@ -326,6 +332,12 @@ export function Sidebar() {
         </View>
 
         <View style={[styles.bottomOptions, { paddingBottom: Math.max(8, insets.bottom) }]}>
+          <TouchableOpacity style={styles.optionRow} onPress={handleOpenModelManager}>
+            <View style={styles.optionIconBadge}>
+              <ModelsIcon colors={colors} />
+            </View>
+            <Text style={styles.optionRowText}>Model Manager</Text>
+          </TouchableOpacity>
           <View style={styles.appearanceRow}>
             <Text style={styles.appearanceLabel}>Appearance</Text>
             <View style={styles.appearanceSegments}>
@@ -405,22 +417,40 @@ function PlusIcon({ colors }: { colors: ThemeColors }) {
   );
 }
 
-// Eight teeth (four axial + four diagonal) around a ringed hub — reads as
-// an actual gearwheel silhouette rather than the four-tooth version, which
-// was too sparse to register as "gear" at this size.
+// Three hand-built View attempts (4-tooth, 8-tooth ring+teeth, 8-tooth
+// solid-disc) all read as approximations at best — plain Views can't do a
+// clean rounded rect at an arbitrary rotation the way a real vector can.
+// This is a real SVG gear instead: 4 identical teeth rects, each centered
+// on the icon's own center and rotated 0/45/90/135deg (one rect = two
+// opposite teeth, so 4 rects = 8 teeth, guaranteeing perfect radial
+// symmetry), under a solid disc with a small punched hole — genuinely
+// transparent this time (no background-color-matching hack needed), since
+// SVG supports real compositing.
 function GearIcon({ colors }: { colors: ThemeColors }) {
   return (
-    <View style={iconStyles.gearIcon}>
-      <View style={[iconStyles.gearToothTop, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothBottom, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothLeft, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothRight, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothNE, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothNW, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothSE, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearToothSW, { backgroundColor: colors.ink }]} />
-      <View style={[iconStyles.gearRing, { borderColor: colors.ink }]} />
-      <View style={[iconStyles.gearHub, { backgroundColor: colors.ink }]} />
+    <Svg width={16} height={16} viewBox="0 0 16 16">
+      <G x={8} y={8}>
+        <Rect x={-1.2} y={-6.3} width={2.4} height={12.6} rx={0.7} fill={colors.ink} />
+        <Rect x={-1.2} y={-6.3} width={2.4} height={12.6} rx={0.7} fill={colors.ink} rotation={45} />
+        <Rect x={-1.2} y={-6.3} width={2.4} height={12.6} rx={0.7} fill={colors.ink} rotation={90} />
+        <Rect x={-1.2} y={-6.3} width={2.4} height={12.6} rx={0.7} fill={colors.ink} rotation={135} />
+        <Circle r={4.45} fill={colors.ink} />
+        <Circle r={1.95} fill={colors.surfaceMuted} />
+      </G>
+    </Svg>
+  );
+}
+
+// A simple package/box outline — deliberately not an action glyph like a
+// download arrow. Tapping this just opens Model Manager; it doesn't start
+// downloading anything, so the icon shouldn't imply that it does. Reads
+// as "here's where your models live," not "tap to fetch something now."
+function ModelsIcon({ colors }: { colors: ThemeColors }) {
+  return (
+    <View style={iconStyles.modelsIcon}>
+      <View style={[iconStyles.modelsBoxTab, { backgroundColor: colors.ink }]} />
+      <View style={[iconStyles.modelsBox, { borderColor: colors.ink }]} />
+      <View style={[iconStyles.modelsBoxSeam, { backgroundColor: colors.ink }]} />
     </View>
   );
 }
@@ -481,94 +511,33 @@ const iconStyles = StyleSheet.create({
     width: 1.8,
     height: 14,
   },
-  gearIcon: {
+  modelsIcon: {
     width: 16,
     height: 16,
   },
-  gearRing: {
+  modelsBox: {
     position: 'absolute',
     left: 3,
-    top: 3,
+    top: 4.5,
     width: 10,
-    height: 10,
-    borderRadius: 5,
+    height: 9,
+    borderRadius: 2,
     borderWidth: 1.6,
   },
-  gearHub: {
+  modelsBoxSeam: {
     position: 'absolute',
-    left: 6.5,
-    top: 6.5,
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
+    left: 3,
+    top: 7.5,
+    width: 10,
+    height: 1.3,
   },
-  gearToothTop: {
+  modelsBoxTab: {
     position: 'absolute',
-    left: 7,
-    top: 0,
-    width: 2,
-    height: 3,
+    left: 6.3,
+    top: 2.6,
+    width: 3.4,
+    height: 1.6,
     borderRadius: 1,
-  },
-  gearToothBottom: {
-    position: 'absolute',
-    left: 7,
-    top: 13,
-    width: 2,
-    height: 3,
-    borderRadius: 1,
-  },
-  gearToothLeft: {
-    position: 'absolute',
-    left: 0,
-    top: 7,
-    width: 3,
-    height: 2,
-    borderRadius: 1,
-  },
-  gearToothRight: {
-    position: 'absolute',
-    left: 13,
-    top: 7,
-    width: 3,
-    height: 2,
-    borderRadius: 1,
-  },
-  gearToothNE: {
-    position: 'absolute',
-    left: 12.2,
-    top: 2.2,
-    width: 2.4,
-    height: 2.4,
-    borderRadius: 0.6,
-    transform: [{ rotate: '45deg' }],
-  },
-  gearToothNW: {
-    position: 'absolute',
-    left: 1.4,
-    top: 2.2,
-    width: 2.4,
-    height: 2.4,
-    borderRadius: 0.6,
-    transform: [{ rotate: '45deg' }],
-  },
-  gearToothSE: {
-    position: 'absolute',
-    left: 12.2,
-    top: 11.4,
-    width: 2.4,
-    height: 2.4,
-    borderRadius: 0.6,
-    transform: [{ rotate: '45deg' }],
-  },
-  gearToothSW: {
-    position: 'absolute',
-    left: 1.4,
-    top: 11.4,
-    width: 2.4,
-    height: 2.4,
-    borderRadius: 0.6,
-    transform: [{ rotate: '45deg' }],
   },
 });
 
